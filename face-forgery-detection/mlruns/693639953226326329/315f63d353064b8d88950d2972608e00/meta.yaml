@@ -1,0 +1,14 @@
+artifact_uri: file:///home/mahdi/Ubuntu_Projects/DeepfakeDetection/face-forgery-detection/mlruns/693639953226326329/315f63d353064b8d88950d2972608e00/artifacts
+end_time: null
+entry_point_name: ''
+experiment_id: '693639953226326329'
+lifecycle_stage: active
+run_id: 315f63d353064b8d88950d2972608e00
+run_name: sneaky-trout-552
+source_name: ''
+source_type: 4
+source_version: ''
+start_time: 1782069720265
+status: 1
+tags: []
+user_id: mahdi

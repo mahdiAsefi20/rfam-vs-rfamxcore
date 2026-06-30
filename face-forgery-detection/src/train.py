@@ -1,0 +1,292 @@
+import argparse
+import os
+
+import torch
+from omegaconf import OmegaConf
+from torch.utils.data import DataLoader
+
+import models.backbones  # noqa: F401 — triggers registry registration
+import models.fusion  # noqa: F401
+from config import load_config
+from datasets import FFppDataset
+from frequency.dct import FrequencyCue
+from losses.composite import LossComposite
+from models.detector import Detector
+from registry import BACKBONES, FUSIONS
+from trainer.common import EarlyStopping, save_checkpoint
+from trainer.rfam_core_trainer import RFAMxCORETrainer
+from trainer.rfam_trainer import RFAMTrainer
+from transforms.augmentations import get_augmentation
+from transforms.two_transform import TwoTransform
+
+try:
+    import mlflow
+
+    _MLFLOW_AVAILABLE = True
+except ImportError:
+    _MLFLOW_AVAILABLE = False
+
+
+def _build_backbone(cfg):
+    backbone_cfg = cfg.backbone
+    return BACKBONES.get(backbone_cfg.name)(
+        fc_in_features=backbone_cfg.fc_in_features,
+        num_classes=2,
+        pretrained=backbone_cfg.get("pretrained", True),
+    )
+
+
+def _build_fusion(cfg):
+    fusion_cfg = cfg.fusion
+    if fusion_cfg.name == "mpsm":
+        return FUSIONS.get("mpsm")(k=fusion_cfg.get("patch_size", 5))
+    return FUSIONS.get(fusion_cfg.name)()
+
+
+def _build_transforms(cfg):
+    aug_cfg = cfg.augmentation
+    transform = get_augmentation(name=aug_cfg.name)
+    if aug_cfg.get("two_transform", False):
+        transform = TwoTransform(transform)
+    return transform
+
+
+def _build_dataset(cfg, transform, freq_cue, split="train"):
+    dataset_cfg = cfg.dataset
+    mode = cfg.training_mode
+    if split == "train":
+        split_json = dataset_cfg.split_json
+    else:
+        split_json = dataset_cfg.get("val_split_json", dataset_cfg.split_json)
+    dataset = FFppDataset(
+        root=dataset_cfg.root,
+        split_json=split_json,
+        transform=transform,
+        freq_cue=freq_cue,
+        mode=mode,
+        quality=dataset_cfg.get("quality", "c23"),
+        manipulation=dataset_cfg.get("manipulation", "all"),
+        split=split,
+    )
+    return dataset
+
+
+def _build_optimizer(model, cfg):
+    opt_cfg = cfg.optimizer
+    return torch.optim.Adam(
+        model.parameters(),
+        lr=opt_cfg.get("lr", 0.001),
+        weight_decay=opt_cfg.get("weight_decay", 0.0001),
+    )
+
+
+def _build_losses(cfg):
+    loss_configs = list(cfg.loss)
+    return LossComposite(loss_configs)
+
+
+def _setup_mlflow(cfg):
+    if not _MLFLOW_AVAILABLE:
+        return
+    mlflow_cfg = cfg.get("mlflow", {})
+    experiment_name = mlflow_cfg.get("experiment_name", "default")
+    mlflow.set_experiment(experiment_name)
+    mlflow.start_run()
+    mlflow.log_params(OmegaConf.to_container(cfg, resolve=True))
+
+
+def _log_metrics(metrics, epoch):
+    if not _MLFLOW_AVAILABLE:
+        return
+    mlflow.log_metrics(metrics, step=epoch)
+
+
+def _log_checkpoint(path):
+    if not _MLFLOW_AVAILABLE:
+        return
+    mlflow.log_artifact(path, artifact_path="checkpoints")
+
+
+def _get_trainer_cls(training_mode):
+    if training_mode == "rfam":
+        return RFAMTrainer
+    if training_mode == "rfam_core":
+        return RFAMxCORETrainer
+    raise ValueError(f"Unknown training_mode: {training_mode}")
+
+
+def _build_mflow_log_fn():
+    if not _MLFLOW_AVAILABLE:
+        return None
+    return lambda metrics, step: mlflow.log_metrics(metrics, step=step)
+
+
+def train(cfg, resume=None):
+    _setup_mlflow(cfg)
+
+    saved_config = OmegaConf.to_container(cfg, resolve=True)
+    training_cfg = cfg.training
+    checkpoint_dir = training_cfg.get("checkpoint_dir", "checkpoints")
+    save_interval = training_cfg.get("save_interval", 5)
+    os.makedirs(checkpoint_dir, exist_ok=True)
+
+    log_interval = training_cfg.get("log_interval", 50)
+    mlflow_log_fn = _build_mflow_log_fn()
+
+    freq_cue = FrequencyCue(alpha=0.33, mode="highpass")
+
+    transform = _build_transforms(cfg)
+
+    train_dataset = _build_dataset(cfg, transform, freq_cue, split="train")
+    train_loader = DataLoader(
+        train_dataset,
+        batch_size=training_cfg.batch_size,
+        shuffle=True,
+        num_workers=training_cfg.get("num_workers", 0),
+    )
+
+    test_augs = get_augmentation(name="None")
+    val_dataset = _build_dataset(cfg, test_augs, freq_cue, split="test")
+    val_loader = DataLoader(
+        val_dataset,
+        batch_size=training_cfg.batch_size,
+        shuffle=False,
+        num_workers=training_cfg.get("num_workers", 0),
+    )
+
+    backbone = _build_backbone(cfg)
+    fusion = _build_fusion(cfg)
+    model = Detector(
+        backbone=backbone,
+        fusion=fusion,
+        mode=cfg.training_mode,
+        num_classes=2,
+    )
+
+    optimizer = _build_optimizer(model, cfg)
+    loss_composite = _build_losses(cfg)
+
+    start_epoch = 0
+    best_acc = 0.0
+    best_auc = 0.0
+    best_epoch = -1
+
+    if resume is not None:
+        print(f"Resuming from checkpoint: {resume}")
+        ckpt = torch.load(resume, map_location="cpu", weights_only=False)
+        model.load_state_dict(ckpt["model"])
+        optimizer.load_state_dict(ckpt["optimizer"])
+        start_epoch = ckpt["epoch"] + 1
+        best_acc = ckpt.get("acc", 0.0)
+        best_auc = ckpt.get("auc", 0.0)
+        best_epoch = ckpt.get("epoch", -1)
+        print(f"  Resumed from epoch {start_epoch}, best_acc={best_acc:.4f}, best_auc={best_auc:.4f}")
+
+    trainer_cls = _get_trainer_cls(cfg.training_mode)
+    trainer = trainer_cls(
+        model=model,
+        train_loader=train_loader,
+        val_loader=val_loader,
+        optimizer=optimizer,
+        loss_composite=loss_composite,
+        config=OmegaConf.to_container(cfg, resolve=True),
+        log_interval=log_interval,
+        mlflow_log_fn=mlflow_log_fn,
+    )
+
+    lr_scheduler = torch.optim.lr_scheduler.StepLR(
+        optimizer, step_size=10, gamma=0.5
+    )
+
+    early_stopping = EarlyStopping(patience=training_cfg.get("patience", 5), mode="max")
+
+    total_epochs = training_cfg.epochs
+    for epoch in range(start_epoch, total_epochs):
+        train_metrics = trainer.train_epoch(epoch)
+        val_metrics = trainer.validate(epoch)
+        val_acc = val_metrics["acc"]
+        val_auc = val_metrics["auc"]
+
+        step = trainer.global_step
+        if _MLFLOW_AVAILABLE:
+            mlflow.log_metrics(
+                {f"train/{k}": v for k, v in train_metrics.items()}, step=step
+            )
+            mlflow.log_metrics(
+                {f"val/{k}": v for k, v in val_metrics.items()}, step=step
+            )
+
+        is_best = val_acc > best_acc or val_auc > best_auc
+        if val_acc > best_acc:
+            best_acc = val_acc
+        if val_auc > best_auc:
+            best_auc = val_auc
+
+        state = {
+            "model": model.state_dict(),
+            "optimizer": optimizer.state_dict(),
+            "acc": best_acc,
+            "auc": best_auc,
+            "epoch": epoch,
+            "training_mode": cfg.training_mode,
+            "config": saved_config,
+        }
+
+        last_path = os.path.join(checkpoint_dir, "last.pth")
+        save_checkpoint(state, last_path)
+
+        if is_best:
+            best_epoch = epoch
+            best_name = f"best_acc_{best_acc:.3f}_auc_{best_auc:.3f}.pth"
+            best_path = os.path.join(checkpoint_dir, best_name)
+            save_checkpoint(state, best_path)
+            _log_checkpoint(best_path)
+
+        if (epoch + 1) % save_interval == 0:
+            periodic_name = f"epoch_{epoch}_acc_{val_acc:.3f}_auc_{val_auc:.3f}.pth"
+            periodic_path = os.path.join(checkpoint_dir, periodic_name)
+            save_checkpoint(state, periodic_path)
+            _log_checkpoint(periodic_path)
+
+        early_stopping(val_acc)
+        lr_scheduler.step()
+        if early_stopping.should_stop:
+            print(f"\nEarly stopping triggered after epoch {epoch+1}")
+            break
+
+    if _MLFLOW_AVAILABLE:
+        mlflow.log_metrics(
+            {
+                "best/acc": best_acc,
+                "best/auc": best_auc,
+                "best/epoch": float(best_epoch),
+            }
+        )
+
+
+def main():
+    parser = argparse.ArgumentParser(description="RFAM / RFAMxCORE Training")
+    parser.add_argument(
+        "--config",
+        type=str,
+        required=True,
+        help="Path to YAML config file",
+    )
+    parser.add_argument(
+        "--resume",
+        type=str,
+        default=None,
+        help="Path to checkpoint to resume training from",
+    )
+    parser.add_argument(
+        "overrides",
+        nargs="*",
+        help="OmegaConf dotlist overrides, e.g. training.lr=0.0001",
+    )
+    args = parser.parse_args()
+    cfg = load_config(args.config, overrides=args.overrides)
+    train(cfg, resume=args.resume)
+
+
+if __name__ == "__main__":
+    main()

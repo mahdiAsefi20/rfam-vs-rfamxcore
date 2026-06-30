@@ -1,0 +1,14 @@
+artifact_uri: file:///home/mahdi/Ubuntu_Projects/DeepfakeDetection/face-forgery-detection/mlruns/693639953226326329/e1b0f1b1d3b040e3bdb5d6faf94f730a/artifacts
+end_time: 1782070380523
+entry_point_name: ''
+experiment_id: '693639953226326329'
+lifecycle_stage: active
+run_id: e1b0f1b1d3b040e3bdb5d6faf94f730a
+run_name: respected-bear-384
+source_name: ''
+source_type: 4
+source_version: ''
+start_time: 1782070373268
+status: 3
+tags: []
+user_id: mahdi

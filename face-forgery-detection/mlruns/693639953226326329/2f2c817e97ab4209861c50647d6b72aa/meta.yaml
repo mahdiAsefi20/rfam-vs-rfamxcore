@@ -1,0 +1,14 @@
+artifact_uri: file:///home/mahdi/Ubuntu_Projects/DeepfakeDetection/face-forgery-detection/mlruns/693639953226326329/2f2c817e97ab4209861c50647d6b72aa/artifacts
+end_time: null
+entry_point_name: ''
+experiment_id: '693639953226326329'
+lifecycle_stage: active
+run_id: 2f2c817e97ab4209861c50647d6b72aa
+run_name: flawless-dog-199
+source_name: ''
+source_type: 4
+source_version: ''
+start_time: 1782075142609
+status: 1
+tags: []
+user_id: mahdi

@@ -1,0 +1,39 @@
+training_mode: rfam
+backbone:
+  name: xception
+  fc_in_features: 625
+attention:
+  name: rfam
+  num_scales: 3
+fusion:
+  name: mpsm
+  patch_size: 5
+loss:
+  - name: ce
+    weight: 1.0
+    real_weight: 4.0
+  - name: similarity_mse
+    weight: 10.0
+dataset:
+  name: ffpp
+  root: /mnt/d/Dataset/FF_nys_prep_with_mask/
+  quality: c23
+  manipulation: all
+  split_json: /mnt/d/Dataset/FF_nys_prep_with_mask/split/train.json
+  val_split_json: /mnt/d/Dataset/FF_nys_prep_with_mask/split/val.json
+augmentation:
+  name: None
+  two_transform: false
+optimizer:
+  lr: 0.0002
+  weight_decay: 0.00001
+training:
+  epochs: 50
+  batch_size: 16
+  patience: 5
+  amp: false
+  log_interval: 50
+  checkpoint_dir: checkpoints/
+  save_interval: 2
+mlflow:
+  experiment_name: rfam_baseline

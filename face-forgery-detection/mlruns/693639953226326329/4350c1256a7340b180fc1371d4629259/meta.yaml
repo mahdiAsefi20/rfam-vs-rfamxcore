@@ -1,0 +1,14 @@
+artifact_uri: file:///home/mahdi/Ubuntu_Projects/DeepfakeDetection/face-forgery-detection/mlruns/693639953226326329/4350c1256a7340b180fc1371d4629259/artifacts
+end_time: 1782069602262
+entry_point_name: ''
+experiment_id: '693639953226326329'
+lifecycle_stage: active
+run_id: 4350c1256a7340b180fc1371d4629259
+run_name: honorable-wolf-953
+source_name: ''
+source_type: 4
+source_version: ''
+start_time: 1782069602243
+status: 3
+tags: []
+user_id: mahdi

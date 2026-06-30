@@ -1,0 +1,14 @@
+artifact_uri: file:///home/mahdi/Ubuntu_Projects/DeepfakeDetection/face-forgery-detection/mlruns/693639953226326329/03fd521734e14ed2b34913ef0b0ae781/artifacts
+end_time: 1782069646962
+entry_point_name: ''
+experiment_id: '693639953226326329'
+lifecycle_stage: active
+run_id: 03fd521734e14ed2b34913ef0b0ae781
+run_name: shivering-fowl-694
+source_name: ''
+source_type: 4
+source_version: ''
+start_time: 1782069642838
+status: 3
+tags: []
+user_id: mahdi

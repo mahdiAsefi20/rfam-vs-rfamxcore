@@ -1,0 +1,14 @@
+artifact_uri: file:///home/mahdi/Ubuntu_Projects/DeepfakeDetection/face-forgery-detection/mlruns/693639953226326329/e32667aebb8442cca84ea009b72f3aad/artifacts
+end_time: 1782075978335
+entry_point_name: ''
+experiment_id: '693639953226326329'
+lifecycle_stage: active
+run_id: e32667aebb8442cca84ea009b72f3aad
+run_name: silent-trout-890
+source_name: ''
+source_type: 4
+source_version: ''
+start_time: 1782075348202
+status: 3
+tags: []
+user_id: mahdi

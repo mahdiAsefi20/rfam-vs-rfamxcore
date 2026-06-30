@@ -1,0 +1,14 @@
+artifact_uri: file:///home/mahdi/Ubuntu_Projects/DeepfakeDetection/face-forgery-detection/mlruns/693639953226326329/a59da91608d84369a1af59db3b999921/artifacts
+end_time: 1782069882452
+entry_point_name: ''
+experiment_id: '693639953226326329'
+lifecycle_stage: active
+run_id: a59da91608d84369a1af59db3b999921
+run_name: casual-shrike-167
+source_name: ''
+source_type: 4
+source_version: ''
+start_time: 1782069873672
+status: 3
+tags: []
+user_id: mahdi

@@ -1,0 +1,1 @@
+{'epochs': 50, 'batch_size': 16, 'patience': 5, 'amp': False, 'checkpoint_dir': 'checkpoints/'}

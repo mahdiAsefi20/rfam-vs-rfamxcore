@@ -1,0 +1,14 @@
+artifact_uri: file:///home/mahdi/Ubuntu_Projects/DeepfakeDetection/face-forgery-detection/mlruns/693639953226326329/01d293fc6e33475a9eedc2015e4f395c/artifacts
+end_time: 1782073464698
+entry_point_name: ''
+experiment_id: '693639953226326329'
+lifecycle_stage: active
+run_id: 01d293fc6e33475a9eedc2015e4f395c
+run_name: gentle-moose-566
+source_name: ''
+source_type: 4
+source_version: ''
+start_time: 1782070634715
+status: 3
+tags: []
+user_id: mahdi

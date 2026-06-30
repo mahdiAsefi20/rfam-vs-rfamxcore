@@ -1,0 +1,1 @@
+{'name': 'ffpp', 'root': '/mnt/d/Dataset/FF_nys_prep_with_mask/', 'quality': 'c23', 'manipulation': 'all', 'split_json': '/mnt/d/Dataset/FF_nys_prep_with_mask/split/train.json', 'val_split_json': '/mnt/d/Dataset/FF_nys_prep_with_mask/split/val.json'}

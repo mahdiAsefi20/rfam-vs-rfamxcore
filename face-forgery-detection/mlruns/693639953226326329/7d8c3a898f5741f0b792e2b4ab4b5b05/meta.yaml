@@ -1,0 +1,14 @@
+artifact_uri: file:///home/mahdi/Ubuntu_Projects/DeepfakeDetection/face-forgery-detection/mlruns/693639953226326329/7d8c3a898f5741f0b792e2b4ab4b5b05/artifacts
+end_time: 1782119768465
+entry_point_name: ''
+experiment_id: '693639953226326329'
+lifecycle_stage: active
+run_id: 7d8c3a898f5741f0b792e2b4ab4b5b05
+run_name: mysterious-robin-701
+source_name: ''
+source_type: 4
+source_version: ''
+start_time: 1782106232535
+status: 3
+tags: []
+user_id: mahdi

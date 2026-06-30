@@ -216,3 +216,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+/face-forgery-detection/mlruns
+/face-forgery-detection/ipynb_checkpoints

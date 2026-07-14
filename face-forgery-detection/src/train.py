@@ -142,8 +142,7 @@ def train(cfg, resume=None):
     train_sampler = StratifiedBatchSampler(train_labels, batch_size=training_cfg.batch_size)
     train_loader = DataLoader(
         train_dataset,
-        batch_size=training_cfg.batch_size,
-        sampler=train_sampler,
+        batch_sampler=train_sampler,
         num_workers=training_cfg.get("num_workers", 0),
     )
 

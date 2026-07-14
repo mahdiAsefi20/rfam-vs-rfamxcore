@@ -86,21 +86,21 @@ class StratifiedBatchSampler(Sampler):
             self.label_to_indices[int(label)].append(idx)
         self.num_classes = len(self.label_to_indices)
         self.samples_per_class = batch_size // self.num_classes
-        self._length = self._compute_length()
+        self._num_batches = self._compute_num_batches()
 
-    def _compute_length(self):
+    def _compute_num_batches(self):
         min_class_count = min(len(v) for v in self.label_to_indices.values())
         num_full_batches = min_class_count // self.samples_per_class
         if self.drop_last:
-            return num_full_batches * self.batch_size
-        last_batch_size = min(self.num_classes * self.samples_per_class, sum(
-            min(len(indices), self.samples_per_class)
+            return num_full_batches
+        has_remainder = any(
+            len(indices) % self.samples_per_class != 0
             for indices in self.label_to_indices.values()
-        ))
-        return num_full_batches * self.batch_size + (last_batch_size if last_batch_size > 0 else 0)
+        )
+        return num_full_batches + (1 if has_remainder else 0)
 
     def __len__(self):
-        return self._length
+        return self._num_batches
 
     def __iter__(self):
         per_class = {}

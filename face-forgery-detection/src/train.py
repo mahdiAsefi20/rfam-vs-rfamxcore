@@ -13,7 +13,7 @@ from frequency.dct import FrequencyCue
 from losses.composite import LossComposite
 from models.detector import Detector
 from registry import BACKBONES, FUSIONS
-from trainer.common import EarlyStopping, save_checkpoint
+from trainer.common import EarlyStopping, StratifiedBatchSampler, save_checkpoint
 from trainer.rfam_core_trainer import RFAMxCORETrainer
 from trainer.rfam_trainer import RFAMTrainer
 from transforms.augmentations import get_augmentation
@@ -138,10 +138,12 @@ def train(cfg, resume=None):
     transform = _build_transforms(cfg)
 
     train_dataset = _build_dataset(cfg, transform, freq_cue, split="train")
+    train_labels = [int(label) for _, label in train_dataset.imgs]
+    train_sampler = StratifiedBatchSampler(train_labels, batch_size=training_cfg.batch_size)
     train_loader = DataLoader(
         train_dataset,
         batch_size=training_cfg.batch_size,
-        shuffle=True,
+        sampler=train_sampler,
         num_workers=training_cfg.get("num_workers", 0),
     )
 
@@ -180,7 +182,10 @@ def train(cfg, resume=None):
         best_acc = ckpt.get("acc", 0.0)
         best_auc = ckpt.get("auc", 0.0)
         best_epoch = ckpt.get("epoch", -1)
-        print(f"  Resumed from epoch {start_epoch}, best_acc={best_acc:.4f}, best_auc={best_auc:.4f}")
+        print(
+            f"  Resumed from epoch {start_epoch}, "
+            f"best_acc={best_acc:.4f}, best_auc={best_auc:.4f}"
+        )
 
     trainer_cls = _get_trainer_cls(cfg.training_mode)
     trainer = trainer_cls(

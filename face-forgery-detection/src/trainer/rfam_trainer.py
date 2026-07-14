@@ -13,15 +13,20 @@ def _softmax(x, axis=1):
     return y / y.sum(axis=axis, keepdims=True)
 
 
-def _evaluate(output, label):
+def _compute_accuracy(output, label):
     output = _softmax(output)
     pred_idx = np.argmax(output, axis=1)
-    acc = np.sum(pred_idx == label) / len(label)
+    return np.sum(pred_idx == label) / len(label)
+
+
+def _compute_auc(all_labels, all_scores):
     try:
-        auc = roc_auc_score(label, 1 - output[:, 0])
+        score = roc_auc_score(all_labels, all_scores)
+        if np.isnan(score):
+            return 0.0
+        return float(score)
     except Exception:
-        auc = 0.0
-    return acc, auc
+        return 0.0
 
 
 class RFAMTrainer:
@@ -82,7 +87,6 @@ class RFAMTrainer:
         for name in loss_dict:
             parts.append(f"{name}={meters.avg(f'loss_{name}'):.4f}")
         parts.append(f"acc={meters.avg('acc'):.4f}")
-        parts.append(f"auc={meters.avg('auc'):.4f}")
         parts.append(f"{elapsed:.0f}s/{eta:.0f}s")
         print("  ".join(parts))
 
@@ -91,7 +95,6 @@ class RFAMTrainer:
             for name in loss_dict:
                 log_data[f"batch_loss_{name}"] = meters.avg(f"loss_{name}")
             log_data["batch_acc"] = meters.avg("acc")
-            log_data["batch_auc"] = meters.avg("auc")
             log_data["learning_rate"] = self.optimizer.param_groups[0]["lr"]
             self.mlflow_log_fn(
                 {f"train/{k}": v for k, v in log_data.items()},
@@ -103,6 +106,8 @@ class RFAMTrainer:
         meters = AverageMeterDict()
         start = time.time()
         num_batches = len(self.train_loader)
+        all_labels = []
+        all_scores = []
 
         print(f"\n{'='*60}")
         epochs_total = self.config.get("training", {}).get("epochs", "?")
@@ -133,23 +138,27 @@ class RFAMTrainer:
 
             logits = model_out["logits"].detach().cpu().numpy()
             label_np = label.detach().cpu().numpy()
-            acc, auc = _evaluate(logits, label_np)
+            output = _softmax(logits)
+            acc = _compute_accuracy(logits, label_np)
+
+            all_labels.append(label_np)
+            all_scores.append(1 - output[:, 0])
 
             metrics = {"loss": total_loss.item()}
             for name, val in loss_dict.items():
                 metrics[f"loss_{name}"] = val.item()
             metrics["acc"] = acc
-            metrics["auc"] = auc
             meters.update(metrics, n)
 
             self._log_step(meters, loss_dict, batch_idx, num_batches, epoch, start)
 
+        epoch_auc = _compute_auc(np.concatenate(all_labels), np.concatenate(all_scores))
         elapsed = time.time() - start
         summary = (
             f"Epoch {epoch+1} done  |  "
             f"loss={meters.avg('loss'):.4f}  "
             f"acc={meters.avg('acc'):.4f}  "
-            f"auc={meters.avg('auc'):.4f}  "
+            f"auc={epoch_auc:.4f}  "
             f"time={elapsed:.0f}s"
         )
         print(summary)
@@ -157,7 +166,7 @@ class RFAMTrainer:
         result = {
             "loss": meters.avg("loss"),
             "acc": meters.avg("acc"),
-            "auc": meters.avg("auc"),
+            "auc": epoch_auc,
             "time": elapsed,
         }
         for name in loss_dict:
@@ -168,6 +177,8 @@ class RFAMTrainer:
     def validate(self, epoch):
         self.model.eval()
         meters = AverageMeterDict()
+        all_labels = []
+        all_scores = []
 
         start = time.time()
 
@@ -183,19 +194,23 @@ class RFAMTrainer:
 
                 logits = model_out["logits"].detach().cpu().numpy()
                 label_np = label.detach().cpu().numpy()
-                acc, auc = _evaluate(logits, label_np)
+                output = _softmax(logits)
+                acc = _compute_accuracy(logits, label_np)
+
+                all_labels.append(label_np)
+                all_scores.append(1 - output[:, 0])
 
                 metrics = {"loss": total_loss.item()}
                 metrics["acc"] = acc
-                metrics["auc"] = auc
                 meters.update(metrics, n)
 
+        epoch_auc = _compute_auc(np.concatenate(all_labels), np.concatenate(all_scores))
         elapsed = time.time() - start
         summary = (
             f"Val {epoch+1} done  |  "
             f"loss={meters.avg('loss'):.4f}  "
             f"acc={meters.avg('acc'):.4f}  "
-            f"auc={meters.avg('auc'):.4f}  "
+            f"auc={epoch_auc:.4f}  "
             f"time={elapsed:.0f}s"
         )
         print(summary)
@@ -203,7 +218,7 @@ class RFAMTrainer:
         return {
             "loss": meters.avg("loss"),
             "acc": meters.avg("acc"),
-            "auc": meters.avg("auc"),
+            "auc": epoch_auc,
         }
 
     def train(self, start_epoch=0, num_epochs=1):

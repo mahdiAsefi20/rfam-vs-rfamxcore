@@ -1,6 +1,8 @@
 import os
+from collections import defaultdict
 
 import torch
+from torch.utils.data import Sampler
 
 
 class AverageMeter:
@@ -73,3 +75,55 @@ def save_checkpoint(state, path):
 
 def load_checkpoint(path):
     return torch.load(path, weights_only=False)
+
+
+class StratifiedBatchSampler(Sampler):
+    def __init__(self, labels, batch_size, drop_last=True):
+        self.batch_size = batch_size
+        self.drop_last = drop_last
+        self.label_to_indices = defaultdict(list)
+        for idx, label in enumerate(labels):
+            self.label_to_indices[int(label)].append(idx)
+        self.num_classes = len(self.label_to_indices)
+        self.samples_per_class = batch_size // self.num_classes
+        self._length = self._compute_length()
+
+    def _compute_length(self):
+        min_class_count = min(len(v) for v in self.label_to_indices.values())
+        num_full_batches = min_class_count // self.samples_per_class
+        if self.drop_last:
+            return num_full_batches * self.batch_size
+        last_batch_size = min(self.num_classes * self.samples_per_class, sum(
+            min(len(indices), self.samples_per_class)
+            for indices in self.label_to_indices.values()
+        ))
+        return num_full_batches * self.batch_size + (last_batch_size if last_batch_size > 0 else 0)
+
+    def __len__(self):
+        return self._length
+
+    def __iter__(self):
+        per_class = {}
+        for c, indices in self.label_to_indices.items():
+            perm = torch.randperm(len(indices)).tolist()
+            per_class[c] = [indices[i] for i in perm]
+
+        batches = []
+        while all(len(per_class[c]) >= self.samples_per_class for c in per_class):
+            batch = []
+            for c in sorted(per_class.keys()):
+                batch.extend(per_class[c][:self.samples_per_class])
+                per_class[c] = per_class[c][self.samples_per_class:]
+            batches.append(batch)
+
+        if not self.drop_last and batches:
+            remainder = []
+            for c in sorted(per_class.keys()):
+                remainder.extend(per_class[c])
+            if remainder:
+                for i in range(0, len(remainder), self.batch_size):
+                    batches.append(remainder[i:i + self.batch_size])
+
+        random_order = torch.randperm(len(batches)).tolist()
+        for i in random_order:
+            yield batches[i]

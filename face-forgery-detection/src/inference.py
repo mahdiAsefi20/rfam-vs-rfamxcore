@@ -190,6 +190,8 @@ def main():
     parser.add_argument("--heatmap", action="store_true", help="Generate attention heatmaps")
     parser.add_argument("--batch-size", type=int, default=16, help="Batch size")
     parser.add_argument("--num-workers", type=int, default=0, help="DataLoader workers")
+    parser.add_argument("--split", type=str, default="train", choices=["train", "test", "all"],
+                        help="Celeb-DF split: train, test, or all")
     parser.add_argument("--device", type=str, default="cuda", help="Device (cuda/cpu)")
     args = parser.parse_args()
 
@@ -216,6 +218,7 @@ def main():
             transform=transform,
             freq_cue=freq_cue,
             mode=training_mode,
+            split=args.split,
         )
 
     loader = DataLoader(

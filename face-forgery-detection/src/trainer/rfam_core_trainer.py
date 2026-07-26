@@ -60,7 +60,7 @@ class RFAMxCORETrainer:
 
     def _process_batch(self, batch):
         rgb, freq, label = batch
-        if isinstance(rgb, list):
+        if isinstance(rgb, (list, tuple)):
             rgb = torch.cat(rgb, dim=0)
             freq = torch.cat(freq, dim=0)
             label = torch.cat([label, label], dim=0)

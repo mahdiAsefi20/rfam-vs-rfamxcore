@@ -116,10 +116,10 @@ class XceptionBackbone(nn.Module):
 
         self.fc = nn.Linear(fc_in_features, num_classes)
 
+        self._init_weights()
+
         if pretrained:
             self._load_pretrained(fc_in_features, num_classes)
-
-        self._init_weights()
 
     def _load_pretrained(self, fc_in_features, num_classes):
         try:

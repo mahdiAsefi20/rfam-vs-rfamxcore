@@ -32,7 +32,7 @@ class LossComposite(nn.Module):
 
     @staticmethod
     def _compute_loss(name, loss_fn, model_output, labels):
-        if name == "ce":
+        if name in ("ce", "focal"):
             return loss_fn(model_output["logits"], labels)
 
         if name == "similarity_mse":

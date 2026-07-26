@@ -4,6 +4,55 @@ from models.backbones.xception import XceptionBackbone
 from registry import BACKBONES
 
 
+def _count_near_zero_weights(model, tol=1e-8):
+    total = 0
+    near_zero = 0
+    for m in model.modules():
+        if isinstance(m, torch.nn.Conv2d):
+            total += m.weight.data.numel()
+            near_zero += (m.weight.data.abs() < tol).sum().item()
+    return total, near_zero
+
+
+def test_xception_init_weights_applied():
+    model = XceptionBackbone(fc_in_features=2048, num_classes=2, pretrained=False)
+    total, near_zero = _count_near_zero_weights(model)
+    assert total > 0
+    ratio = near_zero / total
+    assert ratio < 0.01, f"Too many near-zero weights ({ratio:.2%}), init may have failed"
+
+
+def test_pretrained_weights_not_overwritten_by_init():
+    """_init_weights must run BEFORE _load_pretrained, not after."""
+    import types
+
+    call_order = []
+    original_init = XceptionBackbone._init_weights
+    original_load = XceptionBackbone._load_pretrained
+
+    def tracked_init(self):
+        call_order.append("init_weights")
+        original_init(self)
+
+    def tracked_load(self, fc_in_features, num_classes):
+        call_order.append("load_pretrained")
+
+    XceptionBackbone._init_weights = tracked_init
+    XceptionBackbone._load_pretrained = tracked_load
+    try:
+        _ = XceptionBackbone(fc_in_features=2048, num_classes=2, pretrained=True)
+    finally:
+        XceptionBackbone._init_weights = original_init
+        XceptionBackbone._load_pretrained = original_load
+
+    assert call_order[0] == "init_weights", (
+        f"_init_weights must run first, got: {call_order}"
+    )
+    assert call_order[1] == "load_pretrained", (
+        f"_load_pretrained must run second, got: {call_order}"
+    )
+
+
 def test_xception_registry():
     cls = BACKBONES.get("xception")
     assert cls is XceptionBackbone

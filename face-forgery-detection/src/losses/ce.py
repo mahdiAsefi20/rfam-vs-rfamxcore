@@ -12,5 +12,5 @@ class WeightedCELoss(nn.Module):
         self.fake_weight = fake_weight
 
     def forward(self, logits, labels):
-        weight = torch.tensor([self.fake_weight, self.real_weight], dtype=torch.float, device=logits.device)
+        weight = torch.tensor([self.real_weight, self.fake_weight], dtype=torch.float, device=logits.device)
         return nn.functional.cross_entropy(logits, labels, weight=weight)

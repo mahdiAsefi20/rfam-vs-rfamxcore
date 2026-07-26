@@ -24,13 +24,27 @@ class TestWeightedCELoss:
         assert loss.ndim == 0
 
     def test_matches_manual_calculation(self):
-        ce = torch.nn.CrossEntropyLoss(weight=torch.tensor([1.0, 4.0], dtype=torch.float))
+        ce = torch.nn.CrossEntropyLoss(weight=torch.tensor([4.0, 1.0], dtype=torch.float))
         loss_fn = WeightedCELoss(real_weight=4.0, fake_weight=1.0)
         logits = torch.tensor([[1.0, 2.0], [3.0, 4.0]])
         labels = torch.tensor([0, 1])
         expected = ce(logits, labels)
         actual = loss_fn(logits, labels)
         assert torch.allclose(actual, expected)
+
+    def test_real_weight_applies_to_real_class(self):
+        """real_weight=4.0 must upweight class 0 (real), not class 1 (fake)."""
+        loss_fn = WeightedCELoss(real_weight=4.0, fake_weight=1.0)
+        logits = torch.tensor([[1.0, 2.0], [3.0, 4.0]])
+        labels = torch.tensor([0, 1])
+
+        loss_real_heavy = loss_fn(logits, labels)
+
+        ce_real_class0 = torch.nn.CrossEntropyLoss(
+            weight=torch.tensor([4.0, 1.0], dtype=torch.float)
+        )
+        expected = ce_real_class0(logits, labels)
+        assert torch.allclose(loss_real_heavy, expected)
 
     def test_gradient_flow(self):
         loss_fn = WeightedCELoss()
@@ -241,3 +255,16 @@ class TestLossComposite:
         assert "ce" in details
         assert "similarity_mse" in details
         assert "consistency_cos" not in details
+
+    def test_rfam_core_config_loss_weights_balanced(self):
+        """Consistency loss must not dominate classification by >10x."""
+        import yaml
+        with open("configs/rfam_core.yaml") as f:
+            cfg = yaml.safe_load(f)
+        loss_cfg = {l["name"]: l["weight"] for l in cfg["loss"]}
+        ce_weight = loss_cfg.get("ce", 1.0)
+        consistency_weight = loss_cfg.get("consistency_cos", 1.0)
+        ratio = consistency_weight / ce_weight
+        assert ratio == 2.0, (
+            f"Consistency/CE weight ratio should be 2.0 per CORE paper (alpha=2), got {ratio:.1f}"
+        )

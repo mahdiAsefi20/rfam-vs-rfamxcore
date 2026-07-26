@@ -52,6 +52,34 @@ class TestRFAMxCORETrainer:
         )
         return trainer
 
+    def test_process_batch_handles_tuple_from_two_transform(self):
+        from trainer.rfam_core_trainer import RFAMxCORETrainer
+
+        backbone = XceptionBackbone(fc_in_features=3504, num_classes=2, pretrained=False)
+        fusion = ConcatFusion()
+        model = Detector(backbone=backbone, fusion=fusion, mode="rfam_core", num_classes=2)
+
+        trainer = RFAMxCORETrainer(
+            model=model, train_loader=None, val_loader=None,
+            optimizer=None, loss_composite=None,
+            config={"training": {"amp": False}},
+        )
+        trainer.device = torch.device("cpu")
+
+        B = 4
+        rgb_tuple = (torch.randn(B, 3, 299, 299), torch.randn(B, 3, 299, 299))
+        freq_list = [torch.randn(B, 3, 299, 299), torch.randn(B, 3, 299, 299)]
+        label = torch.tensor([0.0, 1.0, 0.0, 1.0])
+
+        batch = (rgb_tuple, freq_list, label)
+        rgb, freq, lbl = trainer._process_batch(batch)
+
+        assert rgb.shape == (2 * B, 3, 299, 299)
+        assert freq.shape == (2 * B, 3, 299, 299)
+        assert lbl.shape == (2 * B,)
+        assert torch.all(lbl[:B] == label)
+        assert torch.all(lbl[B:] == label)
+
     def test_train_epoch_completes(self):
         trainer = self._make_trainer(size=8, batch_size=4)
         metrics = trainer.train_epoch(epoch=0)

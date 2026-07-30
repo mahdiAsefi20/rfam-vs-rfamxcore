@@ -193,6 +193,11 @@ def main():
     parser.add_argument("--split", type=str, default="train", choices=["train", "test", "all"],
                         help="Celeb-DF split: train, test, or all")
     parser.add_argument("--device", type=str, default="cuda", help="Device (cuda/cpu)")
+    parser.add_argument("--manipulation", type=str, default="all",
+                        choices=["all", "DF", "F2F", "FS", "NT"],
+                        help="FF++ manipulation type to evaluate (default: all)")
+    parser.add_argument("--quality", type=str, default="c23", choices=["c23", "c40"],
+                        help="FF++ compression quality (default: c23)")
     args = parser.parse_args()
 
     freq_cue = FrequencyCue(alpha=0.33, mode="highpass")
@@ -209,6 +214,8 @@ def main():
             transform=transform,
             freq_cue=freq_cue,
             mode=training_mode,
+            manipulation=args.manipulation,
+            quality=args.quality,
         )
         dataset.imgs = dataset.imgs
     else:

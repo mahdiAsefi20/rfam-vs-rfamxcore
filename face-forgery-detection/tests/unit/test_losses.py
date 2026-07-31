@@ -102,12 +102,63 @@ class TestConsistencyCosLoss:
         assert torch.allclose(loss, torch.tensor(0.0), atol=1e-6)
 
     def test_opposite_features_max_loss(self):
+        """CORE Eq. 1-2 penalizes the SQUARED deviation: (1 - (-1))**2 = 4."""
         loss_fn = ConsistencyCosLoss()
         feat_v1 = torch.ones(4, 64)
         feat_v2 = -torch.ones(4, 64)
         loss = loss_fn(feat_v1, feat_v2)
-        expected = 1.0 - (-1.0)
+        expected = (1.0 - (-1.0)) ** 2
         assert torch.allclose(loss, torch.tensor(expected).float())
+
+    def test_orthogonal_features_loss_one(self):
+        """cos = 0 per row -> (1 - 0)**2 = 1."""
+        loss_fn = ConsistencyCosLoss()
+        q, _ = torch.linalg.qr(torch.randn(8, 64))
+        feat_v1 = q[:4]
+        feat_v2 = q[4:]
+        loss = loss_fn(feat_v1, feat_v2)
+        assert torch.allclose(loss, torch.tensor(1.0), atol=1e-5)
+
+    def test_matches_manual_squared_deviation(self):
+        """Loss equals mean((1 - cos)**2) computed by hand on random pairs."""
+        loss_fn = ConsistencyCosLoss()
+        torch.manual_seed(0)
+        feat_v1 = torch.randn(5, 32)
+        feat_v2 = torch.randn(5, 32)
+        v1_n = feat_v1 / feat_v1.norm(dim=1, keepdim=True)
+        v2_n = feat_v2 / feat_v2.norm(dim=1, keepdim=True)
+        cos_sim = (v1_n * v2_n).sum(dim=1)
+        expected = ((1.0 - cos_sim) ** 2).mean()
+        assert torch.allclose(loss_fn(feat_v1, feat_v2), expected)
+
+    def test_equivalent_to_mse_with_ones(self):
+        """Numerically equivalent to the official MSELoss(cos, ones)."""
+        loss_fn = ConsistencyCosLoss()
+        torch.manual_seed(1)
+        feat_v1 = torch.randn(6, 16)
+        feat_v2 = torch.randn(6, 16)
+        v1_n = torch.nn.functional.normalize(feat_v1, dim=1)
+        v2_n = torch.nn.functional.normalize(feat_v2, dim=1)
+        cos_sim = (v1_n * v2_n).sum(dim=1)
+        expected = torch.nn.functional.mse_loss(cos_sim, torch.ones_like(cos_sim))
+        assert torch.allclose(loss_fn(feat_v1, feat_v2), expected)
+
+    def test_batch_half_pairing_row_wise(self):
+        """Stacked batch [v1s; v2s] pairs row i with row i, same as explicit pairs.
+
+        Mirrors rfam_core's forward: the batch is split in half, view 1 rows
+        pair with view 2 rows, and per-pair losses must equal the batched loss.
+        """
+        loss_fn = ConsistencyCosLoss()
+        torch.manual_seed(2)
+        feat_v1 = torch.randn(4, 32)
+        feat_v2 = torch.randn(4, 32)
+        batched = loss_fn(feat_v1, feat_v2)
+
+        pair_losses = torch.stack(
+            [loss_fn(feat_v1[i : i + 1], feat_v2[i : i + 1]) for i in range(4)]
+        )
+        assert torch.allclose(batched, pair_losses.mean())
 
     def test_output_is_non_negative(self):
         loss_fn = ConsistencyCosLoss()

@@ -13,7 +13,7 @@ class ConsistencyCosLoss(nn.Module):
         feat_v1 = F.normalize(feat_v1, dim=1)
         feat_v2 = F.normalize(feat_v2, dim=1)
         cos_sim = (feat_v1 * feat_v2).sum(dim=1)
-        return (1.0 - cos_sim).mean()
+        return ((1.0 - cos_sim).pow(2)).mean()
 
 
 @LOSSES.register("consistency_l1")

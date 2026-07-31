@@ -24,3 +24,12 @@ def validate_config(cfg):
             missing.append(field)
     if missing:
         raise ValueError(f"Missing required config fields: {', '.join(missing)}")
+
+    if cfg.get("training_mode") == "rfam_core":
+        two_transform = cfg.get("augmentation", {}).get("two_transform", False)
+        if two_transform is not True:
+            raise ValueError(
+                "rfam_core mode requires augmentation.two_transform=true: the forward pass "
+                "splits the batch in half and pairs views for consistency training; without "
+                "two_transform, view pairs are silently garbage."
+            )

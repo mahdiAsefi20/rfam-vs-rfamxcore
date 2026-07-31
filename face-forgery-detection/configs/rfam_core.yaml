@@ -13,25 +13,26 @@ loss:
     real_weight: 4.0
   - name: consistency_cos
     weight: 2.0
-dataset:
-  name: ffpp
-  root: /mnt/d/Dataset/FF_nys_prep_with_mask/
-  quality: c23
-  manipulation: all
-  split_json: /mnt/d/Dataset/FF_nys_prep_with_mask/split/train.json
+dataset: 
+  name: ffpp 
+  root: /mnt/d/Dataset/FF_nys_prep_with_mask/ 
+  quality: c23 
+  manipulation: NT 
+  split_json: /mnt/d/Dataset/FF_nys_prep_with_mask/split/train.json 
   val_split_json: /mnt/d/Dataset/FF_nys_prep_with_mask/split/val.json
 augmentation:
   name: DFDC_selim
   two_transform: true
 optimizer:
   lr: 0.0002
+  weight_decay: 0.00001
 training:
   epochs: 50
   batch_size: 8
-  patience: 5
+  patience: 50
   amp: false
   log_interval: 50
   checkpoint_dir: checkpoints/
   save_interval: 5
 mlflow:
-  experiment_name: rfam_core_baseline
+  experiment_name: rfam_core_server_2_NT

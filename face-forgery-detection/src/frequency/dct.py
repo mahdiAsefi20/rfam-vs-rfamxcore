@@ -5,6 +5,14 @@ from scipy.fft import dctn, idctn
 
 
 class FrequencyCue(nn.Module):
+    """Paper-faithful frequency-aware cue (RFAM Eq. 1-3).
+
+    Applies a hard triangular high-pass mask in the DCT domain of the
+    grayscale image and returns the 3-channel IDCT result clipped to [0, 1].
+    The input must be the PRE-normalization [0, 1] float view (the reference
+    computes the DCT on the augmented image before ImageNet Normalize).
+    """
+
     def __init__(self, alpha=0.33, mode="highpass"):
         super().__init__()
         self.alpha = alpha
@@ -28,13 +36,13 @@ class FrequencyCue(nn.Module):
         out_list = []
         for i in range(b):
             dct_coeffs = dctn(gray[i], type=2, norm="ortho")
-            mask = self._make_mask(h, w, dct_coeffs.dtype)
+            mask = self.make_mask(h, w, dct_coeffs.dtype)
             filtered = dct_coeffs * mask
             idct_result = idctn(filtered, type=2, norm="ortho")
             out_list.append(idct_result)
 
         freq = np.stack(out_list, axis=0)
-        freq = np.clip(freq, 0, None)
+        freq = np.clip(freq, 0, 1)
         freq_3ch = np.stack([freq, freq, freq], axis=1)
         result = torch.from_numpy(freq_3ch).to(x.device, x.dtype)
 
@@ -42,24 +50,40 @@ class FrequencyCue(nn.Module):
             result = result.squeeze(0)
         return result
 
-    def _make_mask(self, h, w, dtype):
-        v_max = h - 1
-        u_max = w - 1
-        u = np.arange(w)
-        v = np.arange(h)
-        u_grid, v_grid = np.meshgrid(u, v, indexing="xy")
+    def make_mask(self, h, w, dtype=np.float32):
+        """Hard triangular mask in the DCT domain.
 
-        norm = np.maximum(np.abs(u_grid) / u_max, np.abs(v_grid) / v_max)
-        tri = np.maximum(0, 1 - norm / self.alpha)
+        High-pass: zero the top-left triangle, spelled exactly like the
+        reference ``high_pass_filter`` loop: ``mask[i, j] = 0`` for
+        ``i < round(alpha * w)`` and ``j < round(alpha * w) - i - 1``
+        (equivalent to ``i + j < round(alpha * w) - 1``). The analytic
+        region ``{(u, v) : u/u_max + v/v_max < alpha}`` differs from this
+        loop spelling by at most one coefficient row at the boundary, so the
+        loop spelling is kept to match the reference output exactly.
 
-        if self.mode == "highpass":
-            mask = 1.0 - tri
-        elif self.mode == "midpass":
-            alpha_high = self.alpha + 0.2
-            tri_low = np.maximum(0, 1 - norm / self.alpha)
-            tri_high = np.maximum(0, 1 - norm / alpha_high)
-            mask = tri_high - tri_low
-        else:
-            mask = np.ones((h, w), dtype=dtype)
+        Mid-pass: additionally zero the bottom-right triangle mirrored about
+        the center, matching the reference ``mid_pass_filter``.
+        """
+        mask = np.ones((h, w), dtype=dtype)
+        n = round(self.alpha * w)
 
-        return mask.astype(dtype)
+        def zero_top_left():
+            if n <= 1:
+                return
+            i = np.arange(n)[:, None]
+            j = np.arange(n)[None, :]
+            low = (i + j) < (n - 1)
+            mask[:n, :n] = np.where(low, 0, mask[:n, :n])
+
+        zero_top_left()
+
+        if self.mode == "midpass":
+            if n <= 1:
+                return mask
+            xx, yy = np.meshgrid(np.arange(n), np.arange(n), indexing="xy")
+            low = yy < (n - xx - 1)
+            rows = (w - 1 - xx).ravel()[low.ravel()]
+            cols = (h - 1 - yy).ravel()[low.ravel()]
+            mask[rows, cols] = 0
+
+        return mask

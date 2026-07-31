@@ -37,12 +37,13 @@ def make_similarity_map(mask_img, k):
 @DATASETS.register("base")
 class BaseDataset(Dataset):
     def __init__(self, root, split_json, transform=None, freq_cue=None,
-                 mode="rfam", quality="c23"):
+                 normalize=None, mode="rfam", quality="c23"):
         super().__init__()
         self.root = root
         self.split_json = split_json
         self.transform = transform
         self.freq_cue = freq_cue
+        self.normalize = normalize
         self.mode = mode
         self.quality = quality
         self.imgs = []
@@ -68,6 +69,16 @@ class BaseDataset(Dataset):
             "Ensure the same filename exists in both real and fake directories."
         )
 
+    def _apply_normalize(self, view):
+        if self.normalize is None:
+            return view
+        if isinstance(view, (list, tuple)):
+            return type(view)(self.normalize(v) for v in view)
+        return self.normalize(view)
+
+    def _augmented_view(self, image):
+        return self.transform(image) if self.transform else image
+
     def __getitem__(self, idx):
         img_path, label = self.imgs[idx]
         image = Image.open(img_path).convert("RGB")
@@ -84,13 +95,17 @@ class BaseDataset(Dataset):
             sim_tensor = torch.from_numpy(similarity_map).float()
             sim_tensor = sim_tensor.view(similarity_map.shape[0], similarity_map.shape[1])
 
-            rgb = self.transform(image) if self.transform else image
-            freq = self.freq_cue(rgb) if self.freq_cue else rgb
+            rgb_view = self._augmented_view(image)
+            freq = self.freq_cue(rgb_view) if self.freq_cue else rgb_view
+            rgb = self._apply_normalize(rgb_view)
+            freq = self._apply_normalize(freq)
 
             return rgb, freq, float(label), sim_tensor, img_path
 
-        rgb = self.transform(image) if self.transform else image
-        freq = self.freq_cue(rgb) if self.freq_cue else rgb
+        rgb_view = self._augmented_view(image)
+        freq = self.freq_cue(rgb_view) if self.freq_cue else rgb_view
+        rgb = self._apply_normalize(rgb_view)
+        freq = self._apply_normalize(freq)
 
         return rgb, freq, float(label)
 

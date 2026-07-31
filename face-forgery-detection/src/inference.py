@@ -178,7 +178,7 @@ def main():
     from torch.utils.data import DataLoader
 
     from frequency.dct import FrequencyCue
-    from transforms.augmentations import get_augmentation
+    from transforms.augmentations import get_augmentation, get_normalize
 
     parser = argparse.ArgumentParser(description="RFAM / RFAMxCORE Inference")
     parser.add_argument("--checkpoint", type=str, required=True, help="Path to checkpoint")
@@ -201,7 +201,8 @@ def main():
     args = parser.parse_args()
 
     freq_cue = FrequencyCue(alpha=0.33, mode="highpass")
-    transform = get_augmentation(name="None")
+    transform = get_augmentation(name="None", include_normalize=False)
+    normalize = get_normalize(norm="imagenet")
 
     inferencer = Inferencer(args.checkpoint, device=args.device)
     training_mode = inferencer.training_mode
@@ -213,6 +214,7 @@ def main():
             split_json=args.split_json,
             transform=transform,
             freq_cue=freq_cue,
+            normalize=normalize,
             mode=training_mode,
             manipulation=args.manipulation,
             quality=args.quality,
@@ -224,6 +226,7 @@ def main():
             root=args.data_root,
             transform=transform,
             freq_cue=freq_cue,
+            normalize=normalize,
             mode=training_mode,
             split=args.split,
         )

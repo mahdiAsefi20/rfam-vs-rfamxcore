@@ -1,9 +1,36 @@
 import numpy as np
 import pytest
+import torch
 from PIL import Image
 
-from transforms.augmentations import get_augmentation
+from transforms.augmentations import get_augmentation, get_normalize
 from transforms.two_transform import TwoTransform
+
+
+class TestAugmentationWithoutNormalize:
+    def test_output_in_unit_range(self):
+        transform = get_augmentation("None", image_size=64, include_normalize=False)
+        x = Image.fromarray(np.random.randint(0, 255, (100, 100, 3), dtype=np.uint8))
+        out = transform(x)
+        assert out.min() >= 0.0
+        assert out.max() <= 1.0
+
+    @pytest.mark.parametrize("name", ["None", "RE", "RandCrop", "RaAug", "DFDC_selim"])
+    def test_all_augmentations_support_split(self, name):
+        transform = get_augmentation(name, image_size=64, include_normalize=False)
+        x = Image.fromarray(np.random.randint(0, 255, (100, 100, 3), dtype=np.uint8))
+        out = transform(x)
+        assert out.shape == (3, 64, 64)
+        assert out.min() >= 0.0
+        assert out.max() <= 1.0
+
+    def test_normalize_and_augmentation_compose_to_full_pipeline(self):
+        aug = get_augmentation("None", image_size=64, include_normalize=False)
+        normalize = get_normalize(norm="imagenet")
+        full = get_augmentation("None", image_size=64)
+        rng = np.random.RandomState(5)
+        x = Image.fromarray(rng.randint(0, 255, (100, 100, 3), dtype=np.uint8))
+        assert torch.allclose(normalize(aug(x)), full(x), atol=1e-6)
 
 
 class TestTwoTransform:

@@ -9,12 +9,14 @@ from registry import DATASETS
 @DATASETS.register("ffpp")
 class FFppDataset(BaseDataset):
     def __init__(self, root, split_json, transform=None, freq_cue=None,
-                 mode="rfam", quality="c23", manipulation="all", split="train"):
+                 normalize=None, mode="rfam", quality="c23", manipulation="all",
+                 split="train"):
         super().__init__(
             root=root,
             split_json=split_json,
             transform=transform,
             freq_cue=freq_cue,
+            normalize=normalize,
             mode=mode,
             quality=quality,
         )

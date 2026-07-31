@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 import torch
 from PIL import Image
+from torchvision import transforms
 
 from datasets.base_dataset import BaseDataset, make_mask, make_similarity_map
 from datasets.celeb_df import CelebDFDataset
@@ -20,6 +21,15 @@ class _DummyTransform:
 
 class _DummyFreqCue:
     def __call__(self, x):
+        return x.flip(0)
+
+
+class _RecordingFreqCue:
+    def __init__(self):
+        self.seen = None
+
+    def __call__(self, x):
+        self.seen = x
         return x.flip(0)
 
 
@@ -122,6 +132,31 @@ class TestBaseDataset:
 
             rgb, freq, _ = ds[0]
             assert not torch.allclose(rgb, freq)
+
+    def test_freq_cue_sees_un_normalized_view_and_same_normalize(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            img_dir = os.path.join(tmpdir, "images")
+            os.makedirs(img_dir)
+            paths = self._make_test_images(img_dir, 1)
+
+            normalize = transforms.Normalize(mean=[0.485, 0.456, 0.406],
+                                             std=[0.229, 0.224, 0.225])
+            cue = _RecordingFreqCue()
+            ds = BaseDataset(root=tmpdir, split_json="", transform=_DummyTransform(),
+                             freq_cue=cue, normalize=normalize, mode="rfam_core")
+            ds.imgs = [[p, 0] for p in paths]
+            ds._build_filename_index()
+
+            rgb, freq, _ = ds[0]
+            seen = cue.seen
+            assert seen is not None
+            assert seen.max() <= 1.0, "cue input must be the [0,1] pre-normalization view"
+            assert not torch.allclose(seen, rgb), "rgb must be the normalized view"
+
+            assert torch.allclose(rgb, normalize(seen))
+            assert torch.allclose(freq, normalize(seen.flip(0))), (
+                "freq must be normalized with the same mean/std as RGB"
+            )
 
     def test_len(self):
         ds = BaseDataset(root="", split_json="", mode="rfam_core")

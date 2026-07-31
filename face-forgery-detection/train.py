@@ -11,7 +11,7 @@ from losses.composite import LossComposite
 from models.detector import Detector
 from registry import BACKBONES, DATASETS, FUSIONS
 from trainer.rfam_core_trainer import RFAMxCORETrainer
-from transforms.augmentations import get_augmentation
+from transforms.augmentations import get_augmentation, get_normalize
 from transforms.two_transform import TwoTransform
 
 
@@ -40,8 +40,9 @@ def build_datasets(cfg):
     aug_cfg = cfg.get("augmentation", {})
     aug_name = aug_cfg.get("name", "None")
     image_size = 299
-    train_transform = get_augmentation(aug_name, image_size=image_size)
-    val_transform = get_augmentation("None", image_size=image_size)
+    train_transform = get_augmentation(aug_name, image_size=image_size, include_normalize=False)
+    val_transform = get_augmentation("None", image_size=image_size, include_normalize=False)
+    normalize = get_normalize(norm=aug_cfg.get("norm", "imagenet"))
 
     if aug_cfg.get("two_transform", False):
         train_transform = TwoTransform(train_transform)
@@ -54,6 +55,7 @@ def build_datasets(cfg):
         **dataset_cfg,
         transform=train_transform,
         freq_cue=freq_cue,
+        normalize=normalize,
         mode=cfg.training_mode,
     )
 
@@ -61,6 +63,7 @@ def build_datasets(cfg):
         **dataset_cfg,
         transform=val_transform,
         freq_cue=freq_cue,
+        normalize=normalize,
         mode=cfg.training_mode,
     )
 

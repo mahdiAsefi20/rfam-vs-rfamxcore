@@ -16,7 +16,7 @@ from registry import BACKBONES, FUSIONS
 from trainer.common import EarlyStopping, StratifiedBatchSampler, save_checkpoint
 from trainer.rfam_core_trainer import RFAMxCORETrainer
 from trainer.rfam_trainer import RFAMTrainer
-from transforms.augmentations import get_augmentation
+from transforms.augmentations import get_augmentation, get_normalize
 from transforms.two_transform import TwoTransform
 
 try:
@@ -45,13 +45,14 @@ def _build_fusion(cfg):
 
 def _build_transforms(cfg):
     aug_cfg = cfg.augmentation
-    transform = get_augmentation(name=aug_cfg.name)
+    transform = get_augmentation(name=aug_cfg.name, include_normalize=False)
+    normalize = get_normalize(norm=aug_cfg.get("norm", "imagenet"))
     if aug_cfg.get("two_transform", False):
         transform = TwoTransform(transform)
-    return transform
+    return transform, normalize
 
 
-def _build_dataset(cfg, transform, freq_cue, split="train"):
+def _build_dataset(cfg, transform, normalize, freq_cue, split="train"):
     dataset_cfg = cfg.dataset
     mode = cfg.training_mode
     if split == "train":
@@ -63,6 +64,7 @@ def _build_dataset(cfg, transform, freq_cue, split="train"):
         split_json=split_json,
         transform=transform,
         freq_cue=freq_cue,
+        normalize=normalize,
         mode=mode,
         quality=dataset_cfg.get("quality", "c23"),
         manipulation=dataset_cfg.get("manipulation", "all"),
@@ -135,9 +137,9 @@ def train(cfg, resume=None):
 
     freq_cue = FrequencyCue(alpha=0.33, mode="highpass")
 
-    transform = _build_transforms(cfg)
+    transform, normalize = _build_transforms(cfg)
 
-    train_dataset = _build_dataset(cfg, transform, freq_cue, split="train")
+    train_dataset = _build_dataset(cfg, transform, normalize, freq_cue, split="train")
     train_labels = [int(label) for _, label in train_dataset.imgs]
     train_sampler = StratifiedBatchSampler(train_labels, batch_size=training_cfg.batch_size)
     train_loader = DataLoader(
@@ -146,8 +148,8 @@ def train(cfg, resume=None):
         num_workers=training_cfg.get("num_workers", 0),
     )
 
-    test_augs = get_augmentation(name="None")
-    val_dataset = _build_dataset(cfg, test_augs, freq_cue, split="test")
+    test_augs = get_augmentation(name="None", include_normalize=False)
+    val_dataset = _build_dataset(cfg, test_augs, normalize, freq_cue, split="test")
     val_loader = DataLoader(
         val_dataset,
         batch_size=training_cfg.batch_size,

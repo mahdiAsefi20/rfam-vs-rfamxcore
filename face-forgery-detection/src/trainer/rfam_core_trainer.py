@@ -32,7 +32,7 @@ def _compute_auc(all_labels, all_scores):
 class RFAMxCORETrainer:
     def __init__(self, model, train_loader, val_loader, optimizer,
                  loss_composite, config, device=None, log_interval=50,
-                 mlflow_log_fn=None):
+                 mlflow_log_fn=None, record_batch_history=False):
         self.model = model
         self.train_loader = train_loader
         self.val_loader = val_loader
@@ -41,6 +41,8 @@ class RFAMxCORETrainer:
         self.config = config
         self.log_interval = log_interval
         self.mlflow_log_fn = mlflow_log_fn
+        self.record_batch_history = record_batch_history
+        self.batch_history = []
         self.global_step = 0
 
         if device is None:
@@ -106,6 +108,8 @@ class RFAMxCORETrainer:
         num_batches = len(self.train_loader)
         all_labels = []
         all_scores = []
+        if self.record_batch_history:
+            self.batch_history = []
 
         print(f"\n{'='*60}")
         epochs_total = self.config.get("training", {}).get("epochs", "?")
@@ -144,6 +148,8 @@ class RFAMxCORETrainer:
                 metrics[f"loss_{name}"] = val.item()
             metrics["acc"] = acc
             meters.update(metrics, n)
+            if self.record_batch_history:
+                self.batch_history.append(metrics)
 
             self._log_step(meters, loss_dict, batch_idx, num_batches, epoch, start)
 

@@ -66,11 +66,6 @@ class RFAMTrainer:
         gt_sim = gt_sim.to(self.device)
         return rgb, freq, label, gt_sim
 
-    def _reshape_gt_sim(self, gt_sim):
-        b = gt_sim.shape[0]
-        k = self.model.fusion.k
-        return gt_sim.view(b, 1, k * k, k * k).mean(dim=2).view(b, 1, k, k)
-
     def _log_step(self, meters, loss_dict, batch_idx, num_batches, epoch, start):
         self.global_step += 1
         if (batch_idx + 1) % self.log_interval != 0:
@@ -117,7 +112,6 @@ class RFAMTrainer:
         for batch_idx, batch in enumerate(self.train_loader):
             rgb, freq, label, gt_sim = self._process_batch(batch)
             n = label.size(0)
-            gt_sim = self._reshape_gt_sim(gt_sim)
 
             self.optimizer.zero_grad()
 
@@ -186,7 +180,6 @@ class RFAMTrainer:
             for batch in self.val_loader:
                 rgb, freq, label, gt_sim = self._process_batch(batch)
                 n = label.size(0)
-                gt_sim = self._reshape_gt_sim(gt_sim)
 
                 model_out = self.model(rgb, freq)
                 model_out["gt_sim"] = gt_sim

@@ -200,8 +200,8 @@ class TestLossComposite:
             {"name": "ce", "weight": 2.0, "real_weight": 4.0},
             {"name": "similarity_mse", "weight": 3.0},
         ])
-        pred_sim = torch.randn(4, 1, 5, 5)
-        gt_sim = torch.randn(4, 1, 5, 5)
+        pred_sim = torch.randn(4, 25, 25)
+        gt_sim = torch.randn(4, 25, 25)
         model_output = {"logits": torch.randn(4, 2), "pred_sim": pred_sim, "gt_sim": gt_sim}
         labels = torch.randint(0, 2, (4,))
         total, details = composite(model_output, labels)
@@ -230,8 +230,8 @@ class TestLossComposite:
             {"name": "similarity_mse", "weight": 10.0},
         ])
         logits = torch.randn(4, 2, requires_grad=True)
-        pred_sim = torch.randn(4, 1, 5, 5, requires_grad=True)
-        gt_sim = torch.randn(4, 1, 5, 5)
+        pred_sim = torch.randn(4, 25, 25, requires_grad=True)
+        gt_sim = torch.randn(4, 25, 25)
         model_output = {"logits": logits, "pred_sim": pred_sim, "gt_sim": gt_sim}
         labels = torch.randint(0, 2, (4,))
         total, _ = composite(model_output, labels)
@@ -247,8 +247,8 @@ class TestLossComposite:
         ])
         model_output = {
             "logits": torch.randn(4, 2),
-            "pred_sim": torch.randn(4, 1, 5, 5),
-            "gt_sim": torch.randn(4, 1, 5, 5),
+            "pred_sim": torch.randn(4, 25, 25),
+            "gt_sim": torch.randn(4, 25, 25),
         }
         labels = torch.randint(0, 2, (4,))
         total, details = composite(model_output, labels)

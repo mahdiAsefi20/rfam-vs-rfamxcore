@@ -20,7 +20,8 @@ class Detector(nn.Module):
 
     def _compute_head_in(self):
         if isinstance(self.fusion, MPSM):
-            return self.fusion.k * self.fusion.k
+            k = self.fusion.k
+            return k * k * k * k
         return 2 * (728 + 728 + 2048)
 
     def _process_dual_stream(self, rgb, freq):

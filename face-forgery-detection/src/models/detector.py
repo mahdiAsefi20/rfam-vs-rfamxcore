@@ -53,7 +53,9 @@ class Detector(nn.Module):
     def forward_rfam_core(self, rgb, freq):
         streams = self._process_dual_stream(rgb, freq)
         feat = self.fusion.compute(streams)
-        split = feat.shape[0] // 2
+        even_size = feat.shape[0] - (feat.shape[0] % 2)
+        feat = feat[:even_size]
+        split = even_size // 2
         logits = self.head(feat)
         feat_v1 = feat[:split]
         feat_v2 = feat[split:]

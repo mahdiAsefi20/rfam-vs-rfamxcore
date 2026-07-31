@@ -153,6 +153,7 @@ def train(cfg, resume=None):
         batch_size=training_cfg.batch_size,
         shuffle=False,
         num_workers=training_cfg.get("num_workers", 0),
+        drop_last=True,
     )
 
     backbone = _build_backbone(cfg)

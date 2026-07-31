@@ -64,6 +64,56 @@ class TestDetectorRFAMxCOREMode:
         assert not torch.isnan(out["logits"]).any()
         assert not torch.isinf(out["logits"]).any()
 
+class TestDetectorAttentionGating:
+    def _make_model(self):
+        from models.detector import Detector
+
+        backbone = XceptionBackbone(fc_in_features=3504, num_classes=2, pretrained=False)
+        fusion = ConcatFusion()
+        model = Detector(backbone=backbone, fusion=fusion, mode="rfam_core", num_classes=2)
+        model.eval()
+        return model
+
+    def test_mid_features_are_block2_of_attended_low(self):
+        torch.manual_seed(42)
+        model = self._make_model()
+        rgb = torch.randn(2, 3, 299, 299)
+        freq = torch.randn(2, 3, 299, 299)
+        with torch.no_grad():
+            streams = model._process_dual_stream(rgb, freq)
+        u1_low, a1_low = streams[0]
+        u2_low, a2_low = streams[1]
+        u1_mid, _ = streams[2]
+        u2_mid, _ = streams[3]
+        assert torch.allclose(u1_mid, model.backbone.block_2(u1_low * a1_low), atol=1e-6)
+        assert torch.allclose(u2_mid, model.backbone.block_2(u2_low * a2_low), atol=1e-6)
+
+    def test_high_features_are_block3_of_attended_mid(self):
+        torch.manual_seed(42)
+        model = self._make_model()
+        rgb = torch.randn(2, 3, 299, 299)
+        freq = torch.randn(2, 3, 299, 299)
+        with torch.no_grad():
+            streams = model._process_dual_stream(rgb, freq)
+        u1_mid, a1_mid = streams[2]
+        u2_mid, a2_mid = streams[3]
+        u1_high, _ = streams[4]
+        u2_high, _ = streams[5]
+        assert torch.allclose(u1_high, model.backbone.block_3(u1_mid * a1_mid), atol=1e-6)
+        assert torch.allclose(u2_high, model.backbone.block_3(u2_mid * a2_mid), atol=1e-6)
+
+    def test_low_features_fed_to_fusion_are_raw_block1_outputs(self):
+        torch.manual_seed(42)
+        model = self._make_model()
+        rgb = torch.randn(2, 3, 299, 299)
+        freq = torch.randn(2, 3, 299, 299)
+        with torch.no_grad():
+            streams = model._process_dual_stream(rgb, freq)
+        u1_low, _ = streams[0]
+        u2_low, _ = streams[1]
+        assert torch.allclose(u1_low, model.backbone.block_1(rgb), atol=1e-6)
+        assert torch.allclose(u2_low, model.backbone.block_1(freq), atol=1e-6)
+
     def test_fusion_does_not_share_between_views(self):
         from models.detector import Detector
         backbone = XceptionBackbone(fc_in_features=3504, num_classes=2, pretrained=False)

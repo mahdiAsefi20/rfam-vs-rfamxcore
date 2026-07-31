@@ -26,15 +26,16 @@ class Detector(nn.Module):
 
     def _process_dual_stream(self, rgb, freq):
         u1_low = self.backbone.block_1(rgb)
-        u1_mid = self.backbone.block_2(u1_low)
-        u1_high = self.backbone.block_3(u1_mid)
-
         u2_low = self.backbone.block_1(freq)
-        u2_mid = self.backbone.block_2(u2_low)
-        u2_high = self.backbone.block_3(u2_mid)
 
         a1_low, a2_low = self.rfam_low(u1_low, u2_low)
+        u1_mid = self.backbone.block_2(u1_low * a1_low)
+        u2_mid = self.backbone.block_2(u2_low * a2_low)
+
         a1_mid, a2_mid = self.rfam_mid(u1_mid, u2_mid)
+        u1_high = self.backbone.block_3(u1_mid * a1_mid)
+        u2_high = self.backbone.block_3(u2_mid * a2_mid)
+
         a1_high, a2_high = self.rfam_high(u1_high, u2_high)
 
         streams = [

@@ -30,14 +30,22 @@ def make_similarity_map(mask_img, k):
     p_matrix = np.mean(patches, axis=(1, 3))
     p_vector = p_matrix.flatten()
     diff = p_vector[:, np.newaxis] - p_vector[np.newaxis, :]
-    sim = 1 - diff ** 2
+    sim = 1 - diff**2
     return sim
 
 
 @DATASETS.register("base")
 class BaseDataset(Dataset):
-    def __init__(self, root, split_json, transform=None, freq_cue=None,
-                 normalize=None, mode="rfam", quality="c23"):
+    def __init__(
+        self,
+        root,
+        split_json,
+        transform=None,
+        freq_cue=None,
+        normalize=None,
+        mode="rfam",
+        quality="c23",
+    ):
         super().__init__()
         self.root = root
         self.split_json = split_json
@@ -85,12 +93,15 @@ class BaseDataset(Dataset):
 
         if self.mode == "rfam":
             pair_path = self._find_pair(img_path, label)
-            pair_img = Image.open(pair_path).convert("RGB")
-            if image.size != pair_img.size:
-                pair_img = pair_img.resize(image.size, Image.BILINEAR)
             np_image = np.array(image)
-            np_pair_img = np.array(pair_img)
-            binary_mask = make_mask(np_image, np_pair_img, label)
+            if pair_path is None:
+                binary_mask = np.zeros(np_image.shape[:2], dtype=np.float32)
+            else:
+                pair_img = Image.open(pair_path).convert("RGB")
+                if image.size != pair_img.size:
+                    pair_img = pair_img.resize(image.size, Image.BILINEAR)
+                np_pair_img = np.array(pair_img)
+                binary_mask = make_mask(np_image, np_pair_img, label)
             similarity_map = make_similarity_map(binary_mask, 5)
             sim_tensor = torch.from_numpy(similarity_map).float()
             sim_tensor = sim_tensor.view(similarity_map.shape[0], similarity_map.shape[1])

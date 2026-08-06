@@ -3,6 +3,7 @@ import os
 import tempfile
 
 import numpy as np
+import pytest
 import torch
 from PIL import Image
 
@@ -105,3 +106,29 @@ class TestFFppPairing:
             _, _, label, sim, _ = ds[fake_idx]
             assert label == 1.0
             assert torch.allclose(sim, torch.ones(25, 25))
+
+    def test_real_with_truncated_fake_dir_degrades_to_no_manipulation(self):
+        files = _standard_files()
+        files["original/1/frame_0002.png"] = _image(255)
+        files["Deepfakes/2_3/frame_0002.png"] = _image(255)
+        files["original/3/frame_0002.png"] = _image(0)
+        root, split = _build_tree(tempfile.mkdtemp(), [["1", "0"], ["2", "3"]], files)
+        ds = _dataset(root, split)
+
+        real_1 = os.path.join(root, "original", "1", "frame_0002.png")
+        assert ds._find_pair(real_1, 0) is None
+
+        real_idx = next(i for i, (p, lbl) in enumerate(ds.imgs) if lbl == 0 and "frame_0002" in p)
+        _, _, label, sim, _ = ds[real_idx]
+        assert label == 0.0
+        assert torch.allclose(sim, torch.ones(25, 25))
+
+    def test_fake_without_original_still_raises(self):
+        files = _standard_files()
+        files["Deepfakes/0_1/frame_0002.png"] = _image(255)
+        root, split = _build_tree(tempfile.mkdtemp(), [["1", "0"]], files)
+        ds = _dataset(root, split)
+
+        fake_of_1 = os.path.join(root, "Deepfakes", "0_1", "frame_0002.png")
+        with pytest.raises(FileNotFoundError):
+            ds._find_pair(fake_of_1, 1)

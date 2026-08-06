@@ -88,7 +88,7 @@ class FFppDataset(BaseDataset):
         else:
             video_id = os.path.basename(os.path.dirname(img_path))
             pair = self._fake_pair_map.get((video_id, fname))
-        if pair is None:
+        if pair is None and label == 1:
             raise FileNotFoundError(
                 f"No paired image found for '{fname}' (label={label}) "
                 f"in video '{video_id}'. Ensure the paired video is present in the split."

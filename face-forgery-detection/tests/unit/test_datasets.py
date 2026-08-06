@@ -85,8 +85,7 @@ class TestBaseDataset:
             for rp, fp in zip(real_paths, fake_paths):
                 os.rename(fp, os.path.join(fake_dir, os.path.basename(rp)))
 
-            ds = BaseDataset(root=tmpdir, split_json="", transform=_DummyTransform(),
-                             mode="rfam")
+            ds = BaseDataset(root=tmpdir, split_json="", transform=_DummyTransform(), mode="rfam")
             ds.imgs = [[p, 0] for p in real_paths] + [
                 [os.path.join(fake_dir, os.path.basename(p)), 1] for p in fake_paths[:1]
             ]
@@ -107,8 +106,9 @@ class TestBaseDataset:
             os.makedirs(img_dir)
             paths = self._make_test_images(img_dir, 2)
 
-            ds = BaseDataset(root=tmpdir, split_json="", transform=_DummyTransform(),
-                             mode="rfam_core")
+            ds = BaseDataset(
+                root=tmpdir, split_json="", transform=_DummyTransform(), mode="rfam_core"
+            )
             ds.imgs = [[p, 0] for p in paths]
             ds._build_filename_index()
 
@@ -125,8 +125,13 @@ class TestBaseDataset:
             os.makedirs(img_dir)
             paths = self._make_test_images(img_dir, 1)
 
-            ds = BaseDataset(root=tmpdir, split_json="", transform=_DummyTransform(),
-                             freq_cue=_DummyFreqCue(), mode="rfam_core")
+            ds = BaseDataset(
+                root=tmpdir,
+                split_json="",
+                transform=_DummyTransform(),
+                freq_cue=_DummyFreqCue(),
+                mode="rfam_core",
+            )
             ds.imgs = [[p, 0] for p in paths]
             ds._build_filename_index()
 
@@ -139,11 +144,16 @@ class TestBaseDataset:
             os.makedirs(img_dir)
             paths = self._make_test_images(img_dir, 1)
 
-            normalize = transforms.Normalize(mean=[0.485, 0.456, 0.406],
-                                             std=[0.229, 0.224, 0.225])
+            normalize = transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225])
             cue = _RecordingFreqCue()
-            ds = BaseDataset(root=tmpdir, split_json="", transform=_DummyTransform(),
-                             freq_cue=cue, normalize=normalize, mode="rfam_core")
+            ds = BaseDataset(
+                root=tmpdir,
+                split_json="",
+                transform=_DummyTransform(),
+                freq_cue=cue,
+                normalize=normalize,
+                mode="rfam_core",
+            )
             ds.imgs = [[p, 0] for p in paths]
             ds._build_filename_index()
 
@@ -169,8 +179,7 @@ class TestBaseDataset:
             os.makedirs(img_dir)
             paths = self._make_test_images(img_dir, 1)
 
-            ds = BaseDataset(root=tmpdir, split_json="", transform=_DummyTransform(),
-                             mode="rfam")
+            ds = BaseDataset(root=tmpdir, split_json="", transform=_DummyTransform(), mode="rfam")
             ds.imgs = [[p, 0] for p in paths]
             ds._build_filename_index()
 
@@ -179,6 +188,7 @@ class TestBaseDataset:
 
     def test_no_input_calls(self):
         import inspect
+
         source = inspect.getsource(BaseDataset.__getitem__)
         assert "input(" not in source
 
@@ -190,68 +200,84 @@ class TestFFppDataset:
     def test_loads_from_json_split(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             root = os.path.join(tmpdir, "ffpp")
-            orig = os.path.join(root, "original", "0")
+            orig0 = os.path.join(root, "original", "0")
+            orig1 = os.path.join(root, "original", "1")
             manips = os.path.join(root, "Deepfakes", "0_1")
-            os.makedirs(orig)
-            os.makedirs(manips)
-            Image.fromarray(np.ones((50, 50, 3), dtype=np.uint8) * 128).save(
-                os.path.join(orig, "frame_0001.png")
-            )
-            Image.fromarray(np.ones((50, 50, 3), dtype=np.uint8) * 255).save(
-                os.path.join(manips, "frame_0001.png")
-            )
+            manips_rev = os.path.join(root, "Deepfakes", "1_0")
+            for d in (orig0, orig1, manips, manips_rev):
+                os.makedirs(d)
+            for d, value in ((orig0, 128), (orig1, 128), (manips, 255), (manips_rev, 255)):
+                Image.fromarray(np.ones((50, 50, 3), dtype=np.uint8) * value).save(
+                    os.path.join(d, "frame_0001.png")
+                )
 
             split_json = os.path.join(tmpdir, "splits.json")
             with open(split_json, "w") as f:
                 json.dump({"train": [["0", "1"]], "val": [], "test": []}, f)
 
-            ds = FFppDataset(root=root, split_json=split_json, transform=_DummyTransform(),
-                             mode="rfam_core", quality="c23", manipulation="all")
+            ds = FFppDataset(
+                root=root,
+                split_json=split_json,
+                transform=_DummyTransform(),
+                mode="rfam_core",
+                quality="c23",
+                manipulation="all",
+            )
             assert len(ds) > 0
 
     def test_quality_levels(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             root = os.path.join(tmpdir, "ffpp")
-            orig = os.path.join(root, "original", "0")
+            orig0 = os.path.join(root, "original", "0")
+            orig1 = os.path.join(root, "original", "1")
             manips = os.path.join(root, "Face2Face", "0_1")
-            os.makedirs(orig)
-            os.makedirs(manips)
-            Image.fromarray(np.ones((50, 50, 3), dtype=np.uint8) * 128).save(
-                os.path.join(orig, "frame_0001.png")
-            )
-            Image.fromarray(np.ones((50, 50, 3), dtype=np.uint8) * 255).save(
-                os.path.join(manips, "frame_0001.png")
-            )
+            manips_rev = os.path.join(root, "Face2Face", "1_0")
+            for d in (orig0, orig1, manips, manips_rev):
+                os.makedirs(d)
+            for d, value in ((orig0, 128), (orig1, 128), (manips, 255), (manips_rev, 255)):
+                Image.fromarray(np.ones((50, 50, 3), dtype=np.uint8) * value).save(
+                    os.path.join(d, "frame_0001.png")
+                )
 
             split_json = os.path.join(tmpdir, "splits.json")
             with open(split_json, "w") as f:
                 json.dump({"train": [["0", "1"]], "val": [], "test": []}, f)
 
-            ds = FFppDataset(root=root, split_json=split_json, transform=_DummyTransform(),
-                             mode="rfam_core", quality="c23")
+            ds = FFppDataset(
+                root=root,
+                split_json=split_json,
+                transform=_DummyTransform(),
+                mode="rfam_core",
+                quality="c23",
+            )
             assert len(ds) > 0
 
     def test_manipulation_types(self):
         for manip in ["Deepfakes", "Face2Face", "FaceSwap", "NeuralTextures"]:
             with tempfile.TemporaryDirectory() as tmpdir:
                 root = os.path.join(tmpdir, "ffpp")
-                orig = os.path.join(root, "original", "0")
+                orig0 = os.path.join(root, "original", "0")
+                orig1 = os.path.join(root, "original", "1")
                 manips_dir = os.path.join(root, manip, "0_1")
-                os.makedirs(orig)
-                os.makedirs(manips_dir)
-                Image.fromarray(np.ones((50, 50, 3), dtype=np.uint8) * 128).save(
-                    os.path.join(orig, "frame_0001.png")
-                )
-                Image.fromarray(np.ones((50, 50, 3), dtype=np.uint8) * 255).save(
-                    os.path.join(manips_dir, "frame_0001.png")
-                )
+                manips_rev = os.path.join(root, manip, "1_0")
+                for d in (orig0, orig1, manips_dir, manips_rev):
+                    os.makedirs(d)
+                for d, value in ((orig0, 128), (orig1, 128), (manips_dir, 255), (manips_rev, 255)):
+                    Image.fromarray(np.ones((50, 50, 3), dtype=np.uint8) * value).save(
+                        os.path.join(d, "frame_0001.png")
+                    )
 
                 split_json = os.path.join(tmpdir, "splits.json")
                 with open(split_json, "w") as f:
                     json.dump({"train": [["0", "1"]], "val": [], "test": []}, f)
 
-                ds = FFppDataset(root=root, split_json=split_json, transform=_DummyTransform(),
-                                 mode="rfam_core", manipulation=manip)
+                ds = FFppDataset(
+                    root=root,
+                    split_json=split_json,
+                    transform=_DummyTransform(),
+                    mode="rfam_core",
+                    manipulation=manip,
+                )
                 assert len(ds) > 0
 
 

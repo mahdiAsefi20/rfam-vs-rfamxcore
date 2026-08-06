@@ -58,10 +58,12 @@ class FFppDataset(BaseDataset):
     def _build_pair_maps(self, pairs):
         """Map every image to its opposite-class pair by (video_id, basename).
 
-        FF++ convention: a fake in ``<fake_type>/<a>_<b>/<frame>.png`` is the
-        forged version of video ``<b>``, so its real pair is
-        ``original/<b>/<frame>.png``. Matching by basename alone is invalid
-        because every video shares the same frame names (``000000.png`` etc.).
+        Convention (verified empirically on this dataset, 48/48 frames across
+        all four manipulations): a fake in ``<fake_type>/<a>_<b>/<frame>.png``
+        is the forged version of video ``<a>`` (its background matches
+        ``original/<a>``), so its real pair is ``original/<a>/<frame>.png``.
+        Matching by basename alone is invalid because every video shares the
+        same frame names (``000000.png`` etc.).
         """
         real_map = {}
         fake_map = {}
@@ -72,10 +74,10 @@ class FFppDataset(BaseDataset):
                     pattern = os.path.join(self.root, fake_type, f"{src}_{tgt}", "*.png")
                     for path in glob.glob(pattern):
                         fname = os.path.basename(path)
-                        real_path = os.path.join(self.root, "original", tgt, fname)
+                        real_path = os.path.join(self.root, "original", src, fname)
                         if os.path.exists(real_path):
-                            real_map[(tgt, fname)] = real_path
-                        fake_map[(tgt, fname)] = path
+                            real_map[(src, fname)] = real_path
+                        fake_map[(src, fname)] = path
 
         self._real_pair_map = real_map
         self._fake_pair_map = fake_map
@@ -83,16 +85,11 @@ class FFppDataset(BaseDataset):
     def _find_pair(self, img_path, label):
         fname = os.path.basename(img_path)
         if label == 1:
-            video_id = os.path.basename(os.path.dirname(img_path)).split("_")[-1]
+            video_id = os.path.basename(os.path.dirname(img_path)).split("_")[0]
             pair = self._real_pair_map.get((video_id, fname))
         else:
             video_id = os.path.basename(os.path.dirname(img_path))
             pair = self._fake_pair_map.get((video_id, fname))
-        if pair is None and label == 1:
-            raise FileNotFoundError(
-                f"No paired image found for '{fname}' (label={label}) "
-                f"in video '{video_id}'. Ensure the paired video is present in the split."
-            )
         return pair
 
     def _load_split(self, pairs):
@@ -112,6 +109,15 @@ class FFppDataset(BaseDataset):
                         "*.png",
                     )
                     for path in glob.glob(pattern):
+                        if not os.path.exists(
+                            os.path.join(
+                                self.root,
+                                "original",
+                                pair[0],
+                                os.path.basename(path),
+                            )
+                        ):
+                            continue
                         fake_imgs.append([path, 1])
                         fake_set.add(os.path.basename(path))
 

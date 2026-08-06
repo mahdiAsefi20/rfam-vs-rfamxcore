@@ -3,7 +3,6 @@ import os
 import tempfile
 
 import numpy as np
-import pytest
 import torch
 from PIL import Image
 
@@ -56,24 +55,24 @@ def _dataset(root, split_json):
 
 
 class TestFFppPairing:
-    def test_fake_of_b_pairs_with_real_of_b(self):
+    def test_fake_in_dir_a_b_pairs_with_real_of_a(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             root, split = _build_tree(tmpdir, [["1", "0"]], _standard_files())
             ds = _dataset(root, split)
 
-            fake_of_1 = os.path.join(root, "Deepfakes", "0_1", "frame_0001.png")
-            assert ds._find_pair(fake_of_1, 1) == os.path.join(
-                root, "original", "1", "frame_0001.png"
-            )
-
-    def test_fake_of_a_pairs_with_real_of_a(self):
-        with tempfile.TemporaryDirectory() as tmpdir:
-            root, split = _build_tree(tmpdir, [["1", "0"]], _standard_files())
-            ds = _dataset(root, split)
-
-            fake_of_0 = os.path.join(root, "Deepfakes", "1_0", "frame_0001.png")
+            fake_of_0 = os.path.join(root, "Deepfakes", "0_1", "frame_0001.png")
             assert ds._find_pair(fake_of_0, 1) == os.path.join(
                 root, "original", "0", "frame_0001.png"
+            )
+
+    def test_fake_in_dir_b_a_pairs_with_real_of_b(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root, split = _build_tree(tmpdir, [["1", "0"]], _standard_files())
+            ds = _dataset(root, split)
+
+            fake_of_1 = os.path.join(root, "Deepfakes", "1_0", "frame_0001.png")
+            assert ds._find_pair(fake_of_1, 1) == os.path.join(
+                root, "original", "1", "frame_0001.png"
             )
 
     def test_real_pairs_with_a_fake_of_same_video(self):
@@ -81,13 +80,13 @@ class TestFFppPairing:
             root, split = _build_tree(tmpdir, [["1", "0"]], _standard_files())
             ds = _dataset(root, split)
 
-            real_1 = os.path.join(root, "original", "1", "frame_0001.png")
-            assert ds._find_pair(real_1, 0) == os.path.join(
+            real_0 = os.path.join(root, "original", "0", "frame_0001.png")
+            assert ds._find_pair(real_0, 0) == os.path.join(
                 root, "Deepfakes", "0_1", "frame_0001.png"
             )
 
-            real_0 = os.path.join(root, "original", "0", "frame_0001.png")
-            assert ds._find_pair(real_0, 0) == os.path.join(
+            real_1 = os.path.join(root, "original", "1", "frame_0001.png")
+            assert ds._find_pair(real_1, 0) == os.path.join(
                 root, "Deepfakes", "1_0", "frame_0001.png"
             )
 
@@ -96,13 +95,13 @@ class TestFFppPairing:
             files = {
                 "original/1/frame_0001.png": _image(255, block=(0, 0, 20, 20)),
                 "original/0/frame_0001.png": _image(0),
-                "Deepfakes/0_1/frame_0001.png": _image(255, block=(0, 0, 20, 20)),
-                "Deepfakes/1_0/frame_0001.png": _image(0),
+                "Deepfakes/0_1/frame_0001.png": _image(0),
+                "Deepfakes/1_0/frame_0001.png": _image(255, block=(0, 0, 20, 20)),
             }
             root, split = _build_tree(tmpdir, [["1", "0"]], files)
             ds = _dataset(root, split)
 
-            fake_idx = next(i for i, (p, lbl) in enumerate(ds.imgs) if lbl == 1 and "0_1" in p)
+            fake_idx = next(i for i, (p, lbl) in enumerate(ds.imgs) if lbl == 1 and "1_0" in p)
             _, _, label, sim, _ = ds[fake_idx]
             assert label == 1.0
             assert torch.allclose(sim, torch.ones(25, 25))
@@ -111,6 +110,7 @@ class TestFFppPairing:
         files = _standard_files()
         files["original/1/frame_0002.png"] = _image(255)
         files["Deepfakes/2_3/frame_0002.png"] = _image(255)
+        files["original/2/frame_0002.png"] = _image(255)
         files["original/3/frame_0002.png"] = _image(0)
         root, split = _build_tree(tempfile.mkdtemp(), [["1", "0"], ["2", "3"]], files)
         ds = _dataset(root, split)
@@ -123,12 +123,13 @@ class TestFFppPairing:
         assert label == 0.0
         assert torch.allclose(sim, torch.ones(25, 25))
 
-    def test_fake_without_original_still_raises(self):
+    def test_fake_without_original_is_dropped_from_split(self):
         files = _standard_files()
         files["Deepfakes/0_1/frame_0002.png"] = _image(255)
         root, split = _build_tree(tempfile.mkdtemp(), [["1", "0"]], files)
         ds = _dataset(root, split)
 
+        assert all("frame_0002" not in p or lbl == 0 for p, lbl in ds.imgs)
+
         fake_of_1 = os.path.join(root, "Deepfakes", "0_1", "frame_0002.png")
-        with pytest.raises(FileNotFoundError):
-            ds._find_pair(fake_of_1, 1)
+        assert ds._find_pair(fake_of_1, 1) is None

@@ -107,6 +107,21 @@ def _base_pipeline(image_size, mean, std, include_normalize=True):
     return transforms.Compose(steps)
 
 
+def get_balance_augmentation(image_size=299):
+    """Stochastic PIL-in/PIL-out transform that materializes the extra real
+    copies for class balancing, independent of the pipeline augmentation.
+
+    Keeps the image a PIL image so the pipeline augmentation (even ``None``)
+    still runs on it afterwards.
+    """
+    return transforms.Compose([
+        transforms.RandomResizedCrop(image_size, scale=(0.8, 1.0), ratio=(0.9, 1.1)),
+        transforms.RandomHorizontalFlip(),
+        transforms.RandomRotation(degrees=10),
+        transforms.ColorJitter(brightness=0.2, contrast=0.2, saturation=0.2),
+    ])
+
+
 def get_augmentation(name, image_size=299, norm="imagenet", include_normalize=True):
     mean, std = _norm_params(norm)
 

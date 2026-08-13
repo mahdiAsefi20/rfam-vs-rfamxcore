@@ -16,7 +16,11 @@ from registry import BACKBONES, FUSIONS
 from trainer.common import EarlyStopping, StratifiedBatchSampler, save_checkpoint
 from trainer.rfam_core_trainer import RFAMxCORETrainer
 from trainer.rfam_trainer import RFAMTrainer
-from transforms.augmentations import get_augmentation, get_normalize
+from transforms.augmentations import (
+    get_augmentation,
+    get_balance_augmentation,
+    get_normalize,
+)
 from transforms.two_transform import TwoTransform
 
 try:
@@ -59,6 +63,10 @@ def _build_dataset(cfg, transform, normalize, freq_cue, split="train"):
         split_json = dataset_cfg.split_json
     else:
         split_json = dataset_cfg.get("val_split_json", dataset_cfg.split_json)
+    balance_cfg = dataset_cfg.get("balance")
+    balance_aug = None
+    if balance_cfg and split == "train":
+        balance_aug = get_balance_augmentation()
     dataset = FFppDataset(
         root=dataset_cfg.root,
         split_json=split_json,
@@ -69,6 +77,8 @@ def _build_dataset(cfg, transform, normalize, freq_cue, split="train"):
         quality=dataset_cfg.get("quality", "c23"),
         manipulation=dataset_cfg.get("manipulation", "all"),
         split=split,
+        balance=balance_cfg if split == "train" else None,
+        balance_aug=balance_aug,
     )
     return dataset
 

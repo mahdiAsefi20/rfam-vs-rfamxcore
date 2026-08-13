@@ -1,6 +1,9 @@
 import glob
 import json
+import math
 import os
+import random
+from collections import defaultdict
 
 from datasets.base_dataset import BaseDataset
 from registry import DATASETS
@@ -19,6 +22,8 @@ class FFppDataset(BaseDataset):
         quality="c23",
         manipulation="all",
         split="train",
+        balance=None,
+        balance_aug=None,
     ):
         super().__init__(
             root=root,
@@ -30,6 +35,10 @@ class FFppDataset(BaseDataset):
             quality=quality,
         )
         self.manipulation = manipulation
+        self.split = split
+        self.balance = balance
+        self.balance_aug = balance_aug
+        self._balance_copy_indices = set()
 
         with open(split_json) as f:
             splits = json.load(f)
@@ -41,6 +50,8 @@ class FFppDataset(BaseDataset):
         else:
             pairs = splits
         self.imgs = self._load_split(pairs)
+        if self.balance and split == "train":
+            self._apply_balance()
         self._build_pair_maps(pairs)
 
         self._build_filename_index()
@@ -133,3 +144,45 @@ class FFppDataset(BaseDataset):
                         real_imgs.append([path, 0])
 
         return fake_imgs + real_imgs
+
+    def _apply_balance(self):
+        """Balance the train split to a 1:1 real/fake ratio.
+
+        Real images are repeated ``real_duplicates`` times; every copy after
+        the first is augmented with ``balance_aug`` at load time (via
+        ``_load_image``) so it is a genuinely new image independent of the
+        pipeline augmentation. Forged images are subsampled per (video_id,
+        frame): each real frame keeps ``ceil(count / 2)`` of its forged
+        versions (exactly 2 of 4 with all four manipulations).
+        """
+        rng = random.Random(self.balance.get("seed", 42))
+        real_duplicates = int(self.balance.get("real_duplicates", 2))
+        keep_ratio = float(self.balance.get("fake_keep_ratio", 0.5))
+
+        real_imgs = [entry for entry in self.imgs if entry[1] == 0]
+        fake_imgs = [entry for entry in self.imgs if entry[1] == 1]
+
+        fake_by_frame = defaultdict(list)
+        for entry in fake_imgs:
+            video_id = os.path.basename(os.path.dirname(entry[0])).split("_")[0]
+            fake_by_frame[(video_id, os.path.basename(entry[0]))].append(entry)
+
+        kept_fakes = []
+        for frame_entries in fake_by_frame.values():
+            keep = max(1, math.ceil(len(frame_entries) * keep_ratio))
+            kept_fakes.extend(rng.sample(frame_entries, keep))
+
+        balanced_real = []
+        for copy_index in range(real_duplicates):
+            start = len(balanced_real)
+            balanced_real.extend(real_imgs)
+            if copy_index > 0:
+                self._balance_copy_indices.update(range(start, len(balanced_real)))
+
+        self.imgs = balanced_real + kept_fakes
+
+    def _load_image(self, idx):
+        image = super()._load_image(idx)
+        if idx in self._balance_copy_indices and self.balance_aug is not None:
+            image = self.balance_aug(image)
+        return image

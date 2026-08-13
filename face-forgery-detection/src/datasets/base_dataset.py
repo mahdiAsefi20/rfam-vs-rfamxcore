@@ -84,12 +84,17 @@ class BaseDataset(Dataset):
             return type(view)(self.normalize(v) for v in view)
         return self.normalize(view)
 
+    def _load_image(self, idx):
+        """Hook for subclasses to substitute/transform the raw sample image."""
+        img_path, _ = self.imgs[idx]
+        return Image.open(img_path).convert("RGB")
+
     def _augmented_view(self, image):
         return self.transform(image) if self.transform else image
 
     def __getitem__(self, idx):
         img_path, label = self.imgs[idx]
-        image = Image.open(img_path).convert("RGB")
+        image = self._load_image(idx)
 
         if self.mode == "rfam":
             pair_path = self._find_pair(img_path, label)

@@ -21,6 +21,10 @@ dataset:
   manipulation: all
   split_json: /mnt/d/Dataset/FF_nys_prep_with_mask/split/train.json
   val_split_json: /mnt/d/Dataset/FF_nys_prep_with_mask/split/val.json
+  balance:
+    real_duplicates: 2
+    fake_keep_ratio: 0.5
+    seed: 42
 augmentation:
   name: None
   two_transform: false

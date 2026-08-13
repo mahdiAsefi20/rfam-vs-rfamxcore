@@ -17,9 +17,13 @@ dataset:
   name: ffpp 
   root: /mnt/d/Dataset/FF_nys_prep_with_mask/ 
   quality: c23 
-  manipulation: NT 
+  manipulation: all 
   split_json: /mnt/d/Dataset/FF_nys_prep_with_mask/split/train.json 
   val_split_json: /mnt/d/Dataset/FF_nys_prep_with_mask/split/val.json
+  balance:
+    real_duplicates: 2
+    fake_keep_ratio: 0.5
+    seed: 42
 augmentation:
   name: DFDC_selim
   two_transform: true
@@ -35,4 +39,4 @@ training:
   checkpoint_dir: checkpoints/
   save_interval: 5
 mlflow:
-  experiment_name: rfam_core_server_2_NT
+  experiment_name: rfam_core_server_2_all

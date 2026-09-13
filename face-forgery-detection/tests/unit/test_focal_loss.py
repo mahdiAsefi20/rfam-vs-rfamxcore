@@ -59,3 +59,36 @@ class TestFocalLoss:
 
     def test_registered(self):
         assert LOSSES.get("focal") is FocalLoss
+
+    def test_unweighted_ce_hand_computed(self):
+        """Focal factor derives from UNWEIGHTED CE; class weights apply outside.
+
+        Fixture: logits=[[1,2],[3,4]], labels=[0,1], gamma=2.0.
+        Hand-computed (stdlib math, no torch): ce=[1.3132616875182228,
+        0.31326168751822286], pt=[0.2689414213699951, 0.7310585786300049].
+        """
+        import math
+
+        logits = torch.tensor([[1.0, 2.0], [3.0, 4.0]])
+        labels = torch.tensor([0, 1])
+        gamma = 2.0
+        ce0 = 1.3132616875182228
+        ce1 = 0.31326168751822286
+        f0 = (1.0 - math.exp(-ce0)) ** gamma
+        f1 = (1.0 - math.exp(-ce1)) ** gamma
+
+        expected_neutral = (f0 * ce0 + f1 * ce1) / 2.0
+        expected_real4 = (4.0 * f0 * ce0 + f1 * ce1) / 2.0
+
+        loss_neutral = FocalLoss(gamma=gamma, real_weight=1.0, fake_weight=1.0)(logits, labels)
+        loss_real4 = FocalLoss(gamma=gamma, real_weight=4.0, fake_weight=1.0)(logits, labels)
+        assert torch.allclose(
+            loss_neutral, torch.tensor(expected_neutral, dtype=loss_neutral.dtype)
+        )
+        assert torch.allclose(loss_real4, torch.tensor(expected_real4, dtype=loss_real4.dtype))
+
+        # Old double-weighted bug: pt=exp(-4*ce) on the real sample gives
+        # mean ~= 2.610442687327378, which the corrected value must differ from.
+        old_buggy = 2.610442687327378
+        assert abs(loss_real4.item() - old_buggy) > 1e-3
+        assert abs(loss_real4.item() - 1.4150656355770035) < 1e-6

@@ -1,3 +1,4 @@
+import pytest
 import torch
 from torch.utils.data import DataLoader, Dataset
 
@@ -11,15 +12,21 @@ class _SyntheticDataset(Dataset):
     def __init__(self, size=16, img_size=299):
         self.size = size
         self.img_size = img_size
+        torch.manual_seed(0)
+        self._items = [
+            (
+                torch.randn(3, self.img_size, self.img_size),
+                torch.randn(3, self.img_size, self.img_size),
+                float(idx % 2),
+            )
+            for idx in range(size)
+        ]
 
     def __len__(self):
         return self.size
 
     def __getitem__(self, idx):
-        rgb = torch.randn(3, self.img_size, self.img_size)
-        freq = torch.randn(3, self.img_size, self.img_size)
-        label = float(idx % 2)
-        return rgb, freq, label
+        return self._items[idx]
 
 
 class TestRFAMxCORETrainer:
@@ -127,3 +134,52 @@ class TestRFAMxCORETrainer:
         m1 = trainer.train_epoch(epoch=0)
         m2 = trainer.train_epoch(epoch=1)
         assert m2["loss"] < m1["loss"] + 0.5
+
+    def test_validate_excludes_consistency_loss(self):
+        from trainer.rfam_core_trainer import RFAMxCORETrainer
+
+        backbone = XceptionBackbone(fc_in_features=3504, num_classes=2, pretrained=False)
+        fusion = ConcatFusion()
+        model = Detector(backbone=backbone, fusion=fusion, mode="rfam_core", num_classes=2)
+
+        dataset = _SyntheticDataset(size=8)
+        loader = DataLoader(dataset, batch_size=4, shuffle=False)
+        optimizer = torch.optim.Adam(model.parameters(), lr=0.001)
+
+        full_cfg = [
+            {"name": "ce", "weight": 1.0, "real_weight": 4.0},
+            {"name": "consistency_cos", "weight": 2.0},
+        ]
+        ce_only_cfg = [
+            {"name": "ce", "weight": 1.0, "real_weight": 4.0},
+        ]
+
+        trainer_full = RFAMxCORETrainer(
+            model=model,
+            train_loader=loader,
+            val_loader=loader,
+            optimizer=optimizer,
+            loss_composite=LossComposite(full_cfg),
+            config={"training": {"amp": False}},
+        )
+        trainer_ce = RFAMxCORETrainer(
+            model=model,
+            train_loader=loader,
+            val_loader=loader,
+            optimizer=optimizer,
+            loss_composite=LossComposite(ce_only_cfg),
+            config={"training": {"amp": False}},
+        )
+
+        m_full = trainer_full.validate(epoch=0)
+        m_ce = trainer_ce.validate(epoch=0)
+
+        assert m_full["loss"] == pytest.approx(m_ce["loss"])
+        assert m_full["acc"] == pytest.approx(m_ce["acc"])
+        assert m_full["auc"] == pytest.approx(m_ce["auc"])
+
+    def test_train_epoch_includes_consistency_loss(self):
+        trainer = self._make_trainer(size=8, batch_size=4)
+        metrics = trainer.train_epoch(epoch=0)
+        assert "loss_consistency_cos" in metrics
+        assert metrics["loss"] > metrics["loss_ce"]

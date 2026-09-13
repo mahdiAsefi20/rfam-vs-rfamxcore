@@ -196,7 +196,7 @@ class RFAMxCORETrainer:
                 n = label.size(0)
 
                 model_out = self.model(rgb, freq, doubled=doubled)
-                total_loss, loss_dict = self.loss_composite(model_out, label)
+                total_loss, loss_dict = self.loss_composite(model_out, label, training=False)
 
                 logits = model_out["logits"].detach().cpu().numpy()
                 label_np = label.detach().cpu().numpy()

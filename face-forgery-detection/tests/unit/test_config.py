@@ -151,12 +151,11 @@ def test_ship_configs_validate():
     assert cfg_core.loss[0].fake_weight == 1.0
 
 
-def test_ship_rfam_config_triple_balance_raises():
-    # configs/rfam.yaml still combines dataset balance with real_weight=4.0,
-    # which is the forbidden triple under the default stratified sampler.
-    # It needs its own single-rule fix; the guard must flag it loudly.
-    with pytest.raises(ValueError, match="Triple balancing"):
-        load_config("configs/rfam.yaml")
+def test_ship_rfam_config_validates_neutral():
+    # configs/rfam.yaml follows the single balancing rule (stratified
+    # sampler + dataset balance + neutral weights) like rfam_core.yaml.
+    cfg = load_config("configs/rfam.yaml")
+    assert cfg.loss[0].real_weight == 1.0
 
 
 def _balancing_config(sampler=None, balance=True, real_weight=None, fake_weight=None):

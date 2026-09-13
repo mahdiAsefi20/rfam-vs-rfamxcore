@@ -11,7 +11,10 @@ fusion:
 loss:
   - name: ce
     weight: 1.0
-    real_weight: 4.0
+    # Single balancing rule: stratified 50/50 batches + dataset 1:1 balance
+    # already balance the classes, so classification weights stay neutral
+    # (was 4.0 before the triple-balance guard; see spec #1).
+    real_weight: 1.0
   - name: similarity_mse
     weight: 10.0
 dataset:

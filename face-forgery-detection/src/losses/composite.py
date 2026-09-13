@@ -17,11 +17,13 @@ class LossComposite(nn.Module):
             self.loss_modules[name] = loss_fn
             self.loss_weights[name] = weight
 
-    def forward(self, model_output, labels):
+    def forward(self, model_output, labels, training=True):
         total = 0.0
         loss_dict = {}
 
         for name, loss_fn in self.loss_modules.items():
+            if not training and name.startswith("consistency_"):
+                continue
             loss = self._compute_loss(name, loss_fn, model_output, labels)
             if loss is not None:
                 weighted = self.loss_weights[name] * loss

@@ -33,6 +33,28 @@ def compute_tdr(predictions, labels, fpr_thresholds=(0.001, 0.0001)):
     return tdr
 
 
+def compute_fake_prob_gap(predictions, labels):
+    """Mean P(fake) per class and their gap.
+
+    Returns ``{"p_fake_given_real": ..., "p_fake_given_fake": ..., "gap": ...}``
+    with ``gap = P(fake|fake) - P(fake|real)``. A collapsed classifier
+    (all-fake or all-real) scores gap ~ 0, while a discriminating one scores
+    gap >> 0 — visible per epoch even when accuracy is fooled by a
+    fake-majority prior. Missing classes yield 0.0 for that side.
+    """
+    predictions = np.asarray(predictions, dtype=float)
+    labels = np.asarray(labels)
+    real_scores = predictions[labels == 0]
+    fake_scores = predictions[labels == 1]
+    p_real = float(np.mean(real_scores)) if real_scores.size else 0.0
+    p_fake = float(np.mean(fake_scores)) if fake_scores.size else 0.0
+    return {
+        "p_fake_given_real": p_real,
+        "p_fake_given_fake": p_fake,
+        "gap": p_fake - p_real,
+    }
+
+
 def evaluate_per_manipulation(inferencer, data_loaders):
     results = {}
     for manip, loader in data_loaders.items():

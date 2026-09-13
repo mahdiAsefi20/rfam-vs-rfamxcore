@@ -1,6 +1,7 @@
 import argparse
 import os
 
+import numpy as np
 import torch
 from omegaconf import OmegaConf
 from torch.utils.data import DataLoader
@@ -14,6 +15,12 @@ from config import (
     validate_config,
 )
 from datasets import FFppDataset
+from evaluation.metrics import (
+    compute_accuracy,
+    compute_auc,
+    compute_fake_prob_gap,
+    compute_tdr,
+)
 from frequency.dct import FrequencyCue
 from losses.composite import LossComposite
 from models.detector import Detector
@@ -44,6 +51,29 @@ except ImportError:
 #: neutral; the legacy (4, 1) default is kept only for unstratified batches.
 STRATIFIED_DEFAULT_WEIGHTS = (1.0, 1.0)
 UNSTRATIFIED_DEFAULT_WEIGHTS = (4.0, 1.0)
+
+#: Fixed seed for the stratified validation ordering: every epoch evaluates
+#: the same interleaved batch sequence, so fake-only leading batches can no
+#: longer mislead logs and val metrics are reproducible. Overridable via
+#: ``training.val_sampler_seed``.
+VAL_SAMPLER_SEED = 42
+
+#: FF++ forgery types for per-manipulation validation reporting.
+FFPP_MANIPULATIONS = ("DF", "F2F", "FS", "NT")
+
+
+def update_best(val_metrics, best_acc, best_auc):
+    """AUC-keyed best-checkpoint selection.
+
+    Under a fake-majority validation prior a majority classifier reaches high
+    accuracy at AUC ~ 0.5, so accuracy must never promote a checkpoint: only
+    strict AUC improvement counts as best. Accuracy/TDR stay tracked (and
+    logged) as secondary metrics.
+    """
+    is_best = val_metrics["auc"] > best_auc
+    best_auc = max(best_auc, val_metrics["auc"])
+    best_acc = max(best_acc, val_metrics["acc"])
+    return is_best, best_acc, best_auc
 
 
 def is_stratified_sampler(cfg):
@@ -101,7 +131,14 @@ def _build_transforms(cfg):
 
 
 def _build_dataset(
-    cfg, transform, normalize, freq_cue, freq_normalize=None, rgb_only=False, split="train"
+    cfg,
+    transform,
+    normalize,
+    freq_cue,
+    freq_normalize=None,
+    rgb_only=False,
+    split="train",
+    manipulation=None,
 ):
     dataset_cfg = cfg.dataset
     mode = cfg.training_mode
@@ -123,7 +160,7 @@ def _build_dataset(
         rgb_only=rgb_only,
         mode=mode,
         quality=dataset_cfg.get("quality", "c23"),
-        manipulation=dataset_cfg.get("manipulation", "all"),
+        manipulation=manipulation or dataset_cfg.get("manipulation", "all"),
         split=split,
         balance=balance_cfg if split == "train" else None,
         balance_aug=balance_aug,
@@ -161,6 +198,84 @@ def _build_train_loader(train_dataset, train_labels, cfg):
         shuffle=True,
         num_workers=training_cfg.get("num_workers", 0),
     )
+
+
+def _build_val_loader(val_dataset, cfg):
+    """Stratified validation loader with fixed-seed ordering.
+
+    The FF++ val split is fake-majority and stored fakes-first, so sequential
+    iteration leads with fake-only batches. Stratified batches interleave the
+    classes; the fixed seed makes the order identical every epoch.
+    ``drop_last=False`` keeps full coverage (no val sample is skipped).
+    """
+    training_cfg = cfg.training
+    val_labels = [int(label) for _, label in val_dataset.imgs]
+    seed = training_cfg.get("val_sampler_seed", VAL_SAMPLER_SEED)
+    val_sampler = StratifiedBatchSampler(
+        val_labels,
+        batch_size=training_cfg.batch_size,
+        drop_last=False,
+        seed=seed,
+    )
+    return DataLoader(
+        val_dataset,
+        batch_sampler=val_sampler,
+        num_workers=training_cfg.get("num_workers", 0),
+    )
+
+
+def _softmax_np(logits):
+    shifted = logits - logits.max(axis=1, keepdims=True)
+    exp = np.exp(shifted)
+    return exp / exp.sum(axis=1, keepdims=True)
+
+
+def score_loader(model, loader, device, training_mode):
+    """Score every sample of a loader; return (labels, P(fake)) arrays."""
+    was_training = model.training
+    model.eval()
+    all_labels = []
+    all_scores = []
+    with torch.no_grad():
+        for batch in loader:
+            rgb = batch[0].to(device)
+            freq = batch[1].to(device)
+            if training_mode == "rfam_core":
+                model_out = model(rgb, freq, doubled=False)
+            else:
+                model_out = model(rgb, freq)
+            logits = model_out["logits"].detach().cpu().numpy()
+            labels = batch[2]
+            if torch.is_tensor(labels):
+                labels = labels.detach().cpu().numpy()
+            else:
+                labels = np.asarray(labels, dtype=np.float64)
+            all_labels.append(np.asarray(labels, dtype=np.float64).ravel())
+            all_scores.append(_softmax_np(np.asarray(logits, dtype=np.float64))[:, 1])
+    if was_training:
+        model.train()
+    return np.concatenate(all_labels), np.concatenate(all_scores)
+
+
+def detection_metrics(labels, scores):
+    """Flat accuracy/AUC/TDR/per-class-gap metrics for scored eval outputs."""
+    metrics = {
+        "acc": compute_accuracy(np.asarray(scores), np.asarray(labels)),
+        "auc": compute_auc(np.asarray(scores), np.asarray(labels)),
+    }
+    for thr, val in compute_tdr(np.asarray(scores), np.asarray(labels)).items():
+        metrics[f"tdr_{thr}"] = val
+    metrics.update(compute_fake_prob_gap(np.asarray(scores), np.asarray(labels)))
+    return metrics
+
+
+def evaluate_per_manipulation(model, loaders, device, training_mode):
+    """Score one loader per FF++ manipulation; return {manip: metrics}."""
+    results = {}
+    for manip, loader in loaders.items():
+        labels, scores = score_loader(model, loader, device, training_mode)
+        results[manip] = detection_metrics(labels, scores)
+    return results
 
 
 def _setup_mlflow(cfg):
@@ -242,13 +357,33 @@ def train(cfg, resume=None):
         rgb_only=rgb_only,
         split="test",
     )
-    val_loader = DataLoader(
-        val_dataset,
-        batch_size=training_cfg.batch_size,
-        shuffle=False,
-        num_workers=training_cfg.get("num_workers", 0),
-        drop_last=True,
-    )
+    val_loader = _build_val_loader(val_dataset, cfg)
+
+    # Per-manipulation validation reporting (FF++ dataset path only): one
+    # loader per forgery type over the same val split, scored with the
+    # in-memory model after each epoch.
+    per_manip_loaders = {}
+    if cfg.dataset.get("name", "") == "ffpp":
+        for manip in FFPP_MANIPULATIONS:
+            manip_dataset = _build_dataset(
+                cfg,
+                test_augs,
+                normalize,
+                freq_cue,
+                freq_normalize=freq_normalize,
+                rgb_only=rgb_only,
+                split="test",
+                manipulation=manip,
+            )
+            if len(manip_dataset) == 0:
+                continue
+            per_manip_loaders[manip] = DataLoader(
+                manip_dataset,
+                batch_size=training_cfg.batch_size,
+                shuffle=False,
+                num_workers=training_cfg.get("num_workers", 0),
+                drop_last=False,
+            )
 
     backbone = _build_backbone(cfg)
     fusion = _build_fusion(cfg)
@@ -297,6 +432,7 @@ def train(cfg, resume=None):
     early_stopping = EarlyStopping(patience=training_cfg.get("patience", 5), mode="max")
 
     total_epochs = training_cfg.epochs
+    device = next(model.parameters()).device
     for epoch in range(start_epoch, total_epochs):
         train_metrics = trainer.train_epoch(epoch)
         val_metrics = trainer.validate(epoch)
@@ -308,11 +444,31 @@ def train(cfg, resume=None):
             mlflow.log_metrics({f"train/{k}": v for k, v in train_metrics.items()}, step=step)
             mlflow.log_metrics({f"val/{k}": v for k, v in val_metrics.items()}, step=step)
 
-        is_best = val_acc > best_acc or val_auc > best_auc
-        if val_acc > best_acc:
-            best_acc = val_acc
-        if val_auc > best_auc:
-            best_auc = val_auc
+        if per_manip_loaders:
+            manip_metrics = evaluate_per_manipulation(
+                model, per_manip_loaders, device, cfg.training_mode
+            )
+            if _MLFLOW_AVAILABLE:
+                flat = {
+                    f"val_manip/{m}/{k}": v
+                    for m, mm in manip_metrics.items()
+                    for k, v in mm.items()
+                }
+                mlflow.log_metrics(flat, step=step)
+            parts = "  ".join(
+                f"{m}: auc={mm['auc']:.3f} gap={mm['gap']:.3f}" for m, mm in manip_metrics.items()
+            )
+            print(f"Val-manip {epoch + 1}  |  {parts}")
+
+        print(
+            f"Epoch {epoch + 1} summary  |  "
+            f"val_auc={val_auc:.4f} val_acc={val_acc:.4f} "
+            f"val_gap={val_metrics.get('gap', 0.0):.4f}"
+        )
+
+        # Best-checkpoint selection and early stopping key on AUC only;
+        # accuracy/TDR are logged above as secondary metrics.
+        is_best, best_acc, best_auc = update_best(val_metrics, best_acc, best_auc)
 
         state = {
             "model": model.state_dict(),
@@ -333,6 +489,7 @@ def train(cfg, resume=None):
             best_path = os.path.join(checkpoint_dir, best_name)
             save_checkpoint(state, best_path)
             _log_checkpoint(best_path)
+            print(f"  New best AUC {best_auc:.4f} (acc {best_acc:.4f}) -> {best_path}")
 
         if (epoch + 1) % save_interval == 0:
             periodic_name = f"epoch_{epoch}_acc_{val_acc:.3f}_auc_{val_auc:.3f}.pth"
@@ -340,7 +497,7 @@ def train(cfg, resume=None):
             save_checkpoint(state, periodic_path)
             _log_checkpoint(periodic_path)
 
-        early_stopping(val_acc)
+        early_stopping(val_auc)
         lr_scheduler.step()
         if early_stopping.should_stop:
             print(f"\nEarly stopping triggered after epoch {epoch + 1}")

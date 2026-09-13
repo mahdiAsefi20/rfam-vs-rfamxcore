@@ -78,9 +78,12 @@ def load_checkpoint(path):
 
 
 class StratifiedBatchSampler(Sampler):
-    def __init__(self, labels, batch_size, drop_last=True):
+    def __init__(self, labels, batch_size, drop_last=True, seed=None):
         self.batch_size = batch_size
         self.drop_last = drop_last
+        #: Fixed seed for deterministic (validation) ordering. None keeps the
+        #: per-epoch random ordering used for training.
+        self.seed = seed
         self.label_to_indices = defaultdict(list)
         for idx, label in enumerate(labels):
             self.label_to_indices[int(label)].append(idx)
@@ -103,9 +106,15 @@ class StratifiedBatchSampler(Sampler):
         return self._num_batches
 
     def __iter__(self):
+        # A fresh generator per epoch: a fixed seed yields the identical
+        # ordering every epoch (validation), None stays random (training).
+        gen = None
+        if self.seed is not None:
+            gen = torch.Generator()
+            gen.manual_seed(self.seed)
         per_class = {}
         for c, indices in self.label_to_indices.items():
-            perm = torch.randperm(len(indices)).tolist()
+            perm = torch.randperm(len(indices), generator=gen).tolist()
             per_class[c] = [indices[i] for i in perm]
 
         batches = []
@@ -124,6 +133,13 @@ class StratifiedBatchSampler(Sampler):
                 for i in range(0, len(remainder), self.batch_size):
                     batches.append(remainder[i:i + self.batch_size])
 
-        random_order = torch.randperm(len(batches)).tolist()
+        # Unseeded (training): reshuffle batch order every epoch. Fixed-seed
+        # (validation): keep construction order — stratified full batches
+        # first, remainder tail last — so logs never lead with fake-only
+        # batches and the order is identical every epoch.
+        if self.seed is None:
+            random_order = torch.randperm(len(batches), generator=gen).tolist()
+        else:
+            random_order = list(range(len(batches)))
         for i in random_order:
             yield batches[i]

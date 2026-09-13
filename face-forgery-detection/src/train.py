@@ -89,13 +89,20 @@ def _build_fusion(cfg):
 def _build_transforms(cfg):
     aug_cfg = cfg.augmentation
     transform = get_augmentation(name=aug_cfg.name, include_normalize=False)
-    normalize = get_normalize(norm=aug_cfg.get("norm", "imagenet"))
+    norm_name = aug_cfg.get("norm", "imagenet")
+    normalize = get_normalize(norm=norm_name)
+    # Independent frequency-stream normalization; defaults to the RGB norm so
+    # old configs behave exactly as before.
+    freq_normalize = get_normalize(norm=aug_cfg.get("freq_norm", norm_name))
     if aug_cfg.get("two_transform", False):
         transform = TwoTransform(transform)
-    return transform, normalize
+    rgb_only = bool(cfg.get("rgb_only", False))
+    return transform, normalize, freq_normalize, rgb_only
 
 
-def _build_dataset(cfg, transform, normalize, freq_cue, split="train"):
+def _build_dataset(
+    cfg, transform, normalize, freq_cue, freq_normalize=None, rgb_only=False, split="train"
+):
     dataset_cfg = cfg.dataset
     mode = cfg.training_mode
     if split == "train":
@@ -110,8 +117,10 @@ def _build_dataset(cfg, transform, normalize, freq_cue, split="train"):
         root=dataset_cfg.root,
         split_json=split_json,
         transform=transform,
-        freq_cue=freq_cue,
+        freq_cue=None if rgb_only else freq_cue,
         normalize=normalize,
+        freq_normalize=freq_normalize,
+        rgb_only=rgb_only,
         mode=mode,
         quality=dataset_cfg.get("quality", "c23"),
         manipulation=dataset_cfg.get("manipulation", "all"),
@@ -207,16 +216,32 @@ def train(cfg, resume=None):
     log_interval = training_cfg.get("log_interval", 50)
     mlflow_log_fn = _build_mflow_log_fn()
 
-    freq_cue = FrequencyCue(alpha=0.33, mode="highpass")
+    transform, normalize, freq_normalize, rgb_only = _build_transforms(cfg)
 
-    transform, normalize = _build_transforms(cfg)
+    freq_cue = None if rgb_only else FrequencyCue(alpha=0.33, mode="highpass")
 
-    train_dataset = _build_dataset(cfg, transform, normalize, freq_cue, split="train")
+    train_dataset = _build_dataset(
+        cfg,
+        transform,
+        normalize,
+        freq_cue,
+        freq_normalize=freq_normalize,
+        rgb_only=rgb_only,
+        split="train",
+    )
     train_labels = [int(label) for _, label in train_dataset.imgs]
     train_loader = _build_train_loader(train_dataset, train_labels, cfg)
 
     test_augs = get_augmentation(name="None", include_normalize=False)
-    val_dataset = _build_dataset(cfg, test_augs, normalize, freq_cue, split="test")
+    val_dataset = _build_dataset(
+        cfg,
+        test_augs,
+        normalize,
+        freq_cue,
+        freq_normalize=freq_normalize,
+        rgb_only=rgb_only,
+        split="test",
+    )
     val_loader = DataLoader(
         val_dataset,
         batch_size=training_cfg.batch_size,
@@ -252,8 +277,7 @@ def train(cfg, resume=None):
         best_auc = ckpt.get("auc", 0.0)
         best_epoch = ckpt.get("epoch", -1)
         print(
-            f"  Resumed from epoch {start_epoch}, "
-            f"best_acc={best_acc:.4f}, best_auc={best_auc:.4f}"
+            f"  Resumed from epoch {start_epoch}, best_acc={best_acc:.4f}, best_auc={best_auc:.4f}"
         )
 
     trainer_cls = _get_trainer_cls(cfg.training_mode)
@@ -268,9 +292,7 @@ def train(cfg, resume=None):
         mlflow_log_fn=mlflow_log_fn,
     )
 
-    lr_scheduler = torch.optim.lr_scheduler.StepLR(
-        optimizer, step_size=10, gamma=0.5
-    )
+    lr_scheduler = torch.optim.lr_scheduler.StepLR(optimizer, step_size=10, gamma=0.5)
 
     early_stopping = EarlyStopping(patience=training_cfg.get("patience", 5), mode="max")
 
@@ -283,12 +305,8 @@ def train(cfg, resume=None):
 
         step = trainer.global_step
         if _MLFLOW_AVAILABLE:
-            mlflow.log_metrics(
-                {f"train/{k}": v for k, v in train_metrics.items()}, step=step
-            )
-            mlflow.log_metrics(
-                {f"val/{k}": v for k, v in val_metrics.items()}, step=step
-            )
+            mlflow.log_metrics({f"train/{k}": v for k, v in train_metrics.items()}, step=step)
+            mlflow.log_metrics({f"val/{k}": v for k, v in val_metrics.items()}, step=step)
 
         is_best = val_acc > best_acc or val_auc > best_auc
         if val_acc > best_acc:
@@ -325,7 +343,7 @@ def train(cfg, resume=None):
         early_stopping(val_acc)
         lr_scheduler.step()
         if early_stopping.should_stop:
-            print(f"\nEarly stopping triggered after epoch {epoch+1}")
+            print(f"\nEarly stopping triggered after epoch {epoch + 1}")
             break
 
     if _MLFLOW_AVAILABLE:

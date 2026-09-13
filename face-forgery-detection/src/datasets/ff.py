@@ -24,6 +24,8 @@ class FFppDataset(BaseDataset):
         split="train",
         balance=None,
         balance_aug=None,
+        freq_normalize=None,
+        rgb_only=False,
     ):
         super().__init__(
             root=root,
@@ -33,6 +35,8 @@ class FFppDataset(BaseDataset):
             normalize=normalize,
             mode=mode,
             quality=quality,
+            freq_normalize=freq_normalize,
+            rgb_only=rgb_only,
         )
         self.manipulation = manipulation
         self.split = split

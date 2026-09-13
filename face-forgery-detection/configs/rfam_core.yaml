@@ -10,7 +10,12 @@ fusion:
 loss:
   - name: ce
     weight: 1.0
-    real_weight: 4.0
+    # Single balancing rule: stratified batches + dataset 1:1 balance already
+    # balance the classes, so classification weights stay neutral. Explicit
+    # config always wins over the sampler default; any non-neutral weights
+    # combined with both mechanisms above fail config validation.
+    real_weight: 1.0
+    fake_weight: 1.0
   - name: consistency_cos
     weight: 2.0
 dataset: 
@@ -33,6 +38,10 @@ optimizer:
 training:
   epochs: 50
   batch_size: 8
+  # Single balancing rule: stratified 50/50 batches + dataset 1:1 balance with
+  # neutral CE weights. Use `training.sampler=random` for unstratified batches
+  # (which keep the legacy (4, 1) weight default).
+  sampler: stratified
   patience: 50
   amp: false
   log_interval: 50

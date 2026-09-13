@@ -7,7 +7,12 @@ from torch.utils.data import DataLoader
 
 import models.backbones  # noqa: F401 — triggers registry registration
 import models.fusion  # noqa: F401
-from config import load_config
+from config import (
+    CLASSIFICATION_LOSS_NAMES,
+    STRATIFIED_SAMPLER,
+    load_config,
+    validate_config,
+)
 from datasets import FFppDataset
 from frequency.dct import FrequencyCue
 from losses.composite import LossComposite
@@ -29,6 +34,40 @@ try:
     _MLFLOW_AVAILABLE = True
 except ImportError:
     _MLFLOW_AVAILABLE = False
+
+
+#: Default (real, fake) classification weights per sampler mode, applied only
+#: when the loss entry does not set them explicitly.
+#: Precedence (highest first): explicit loss.real_weight/loss.fake_weight in the
+#: config (YAML or CLI override) > sampler default below > loss-class default.
+#: The stratified sampler already yields 50/50 batches, so its default is
+#: neutral; the legacy (4, 1) default is kept only for unstratified batches.
+STRATIFIED_DEFAULT_WEIGHTS = (1.0, 1.0)
+UNSTRATIFIED_DEFAULT_WEIGHTS = (4.0, 1.0)
+
+
+def is_stratified_sampler(cfg):
+    """Whether the training entrypoint builds stratified 50/50 batches."""
+    training = cfg.get("training", None) or {}
+    return training.get("sampler", STRATIFIED_SAMPLER) == STRATIFIED_SAMPLER
+
+
+def apply_class_weight_defaults(loss_configs, stratified=True):
+    """Fill omitted real_weight/fake_weight on ce/focal entries in place.
+
+    Entries that already set the keys (YAML or CLI override) are left
+    untouched — explicit config always wins over the sampler default.
+    """
+    default_real, default_fake = (
+        STRATIFIED_DEFAULT_WEIGHTS if stratified else UNSTRATIFIED_DEFAULT_WEIGHTS
+    )
+    for entry in loss_configs:
+        if entry.get("name") not in CLASSIFICATION_LOSS_NAMES:
+            continue
+        if "real_weight" not in entry:
+            entry["real_weight"] = default_real
+        if "fake_weight" not in entry:
+            entry["fake_weight"] = default_fake
 
 
 def _build_backbone(cfg):
@@ -92,9 +131,27 @@ def _build_optimizer(model, cfg):
     )
 
 
-def _build_losses(cfg):
+def _build_losses(cfg, stratified=True):
     loss_configs = list(cfg.loss)
+    apply_class_weight_defaults(loss_configs, stratified=stratified)
     return LossComposite(loss_configs)
+
+
+def _build_train_loader(train_dataset, train_labels, cfg):
+    training_cfg = cfg.training
+    if is_stratified_sampler(cfg):
+        train_sampler = StratifiedBatchSampler(train_labels, batch_size=training_cfg.batch_size)
+        return DataLoader(
+            train_dataset,
+            batch_sampler=train_sampler,
+            num_workers=training_cfg.get("num_workers", 0),
+        )
+    return DataLoader(
+        train_dataset,
+        batch_size=training_cfg.batch_size,
+        shuffle=True,
+        num_workers=training_cfg.get("num_workers", 0),
+    )
 
 
 def _setup_mlflow(cfg):
@@ -134,6 +191,11 @@ def _build_mflow_log_fn():
 
 
 def train(cfg, resume=None):
+    # Fail fast on triple balancing even for programmatic callers that bypass
+    # load_config (the CLI path already validates; this is idempotent there).
+    validate_config(cfg)
+    stratified = is_stratified_sampler(cfg)
+
     _setup_mlflow(cfg)
 
     saved_config = OmegaConf.to_container(cfg, resolve=True)
@@ -151,12 +213,7 @@ def train(cfg, resume=None):
 
     train_dataset = _build_dataset(cfg, transform, normalize, freq_cue, split="train")
     train_labels = [int(label) for _, label in train_dataset.imgs]
-    train_sampler = StratifiedBatchSampler(train_labels, batch_size=training_cfg.batch_size)
-    train_loader = DataLoader(
-        train_dataset,
-        batch_sampler=train_sampler,
-        num_workers=training_cfg.get("num_workers", 0),
-    )
+    train_loader = _build_train_loader(train_dataset, train_labels, cfg)
 
     test_augs = get_augmentation(name="None", include_normalize=False)
     val_dataset = _build_dataset(cfg, test_augs, normalize, freq_cue, split="test")
@@ -178,7 +235,7 @@ def train(cfg, resume=None):
     )
 
     optimizer = _build_optimizer(model, cfg)
-    loss_composite = _build_losses(cfg)
+    loss_composite = _build_losses(cfg, stratified=stratified)
 
     start_epoch = 0
     best_acc = 0.0

@@ -7,30 +7,13 @@ values vs hand computation, optimizer-step counts, BN train/eval state.
 
 import pytest
 import torch
-import torch.nn as nn
 
 from losses.composite import LossComposite
 from losses.consistency import ConsistencyCosLoss
 from models.attention.rfam import _AttentionBlock
 from models.detector import Detector
 from models.fusion.concat import ConcatFusion
-
-
-class _StubBackbone(nn.Module):
-    def __init__(self):
-        super().__init__()
-        self.c1 = nn.Conv2d(3, 728, 1)
-        self.c2 = nn.Conv2d(728, 728, 1)
-        self.c3 = nn.Conv2d(728, 2048, 1)
-
-    def block_1(self, x):
-        return self.c1(x)
-
-    def block_2(self, x):
-        return self.c2(x)
-
-    def block_3(self, x):
-        return self.c3(x)
+from tests.unit.stub_backbone import StubBackbone as _StubBackbone
 
 
 def _make_model(seed=0, **kwargs):
@@ -225,7 +208,8 @@ class TestConsistencyRouting:
             {"name": "consistency_cos", "weight": 1.0},
         ])
         labels = torch.randint(0, 2, (4,))
-        _, details = comp(out, labels)
+        with pytest.warns(UserWarning, match="falling back to full vector"):
+            _, details = comp(out, labels)
         expected = ConsistencyCosLoss()(out["feat_v1"], out["feat_v2"])
         assert torch.allclose(details["consistency_cos"], expected)
 
@@ -398,7 +382,8 @@ class TestConfigCompat:
         assert comp.consistency_cfg["consistency_cos"]["levels"] == "high"
         out = {"logits": torch.randn(2, 2),
                "feat_v1": torch.randn(2, 8), "feat_v2": torch.randn(2, 8)}
-        _, details = comp(out, torch.randint(0, 2, (2,)))
+        with pytest.warns(UserWarning, match="falling back to full vector"):
+            _, details = comp(out, torch.randint(0, 2, (2,)))
         assert "consistency_cos" in details
 
     def test_registry_names_unchanged(self):

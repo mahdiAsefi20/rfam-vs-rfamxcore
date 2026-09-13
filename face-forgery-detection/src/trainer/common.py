@@ -73,6 +73,54 @@ def save_checkpoint(state, path):
     torch.save(state, path)
 
 
+def mean_feature_norm(model_output):
+    """Mean per-sample L2 norm of the classification features.
+
+    Prefers the doubled-view fused features (feat_v1/feat_v2), then the
+    single fused vector (feat), then the RFAM similarity map (pred_sim),
+    then logits as a last resort. Returns a python float; 0.0 when no
+    feature tensor is present.
+    """
+    import torch as _torch
+
+    candidates = []
+    if "feat_v1" in model_output and "feat_v2" in model_output:
+        candidates = [model_output["feat_v1"], model_output["feat_v2"]]
+    elif "feat" in model_output:
+        candidates = [model_output["feat"]]
+    elif "pred_sim" in model_output:
+        candidates = [model_output["pred_sim"]]
+    elif "logits" in model_output:
+        candidates = [model_output["logits"]]
+    if not candidates:
+        return 0.0
+    norms = []
+    with _torch.no_grad():
+        for t in candidates:
+            flat = t.detach().reshape(t.shape[0], -1).float()
+            norms.append(flat.norm(p=2, dim=1).mean().item())
+    return float(sum(norms) / len(norms))
+
+
+def format_epoch_summary(tag, epoch, loss, acc, auc, gap_metrics, feat_norm, elapsed):
+    """One-line epoch summary shared by both trainers.
+
+    ``tag`` is "Epoch" (train) or "Val" (validate); gap metrics follow the
+    existing gap/TDR logging style with feat_norm alongside.
+    """
+    return (
+        f"{tag} {epoch+1} done  |  "
+        f"loss={loss:.4f}  "
+        f"acc={acc:.4f}  "
+        f"auc={auc:.4f}  "
+        f"feat_norm={feat_norm:.4f}  "
+        f"gap={gap_metrics['gap']:.4f}  "
+        f"(fake|real={gap_metrics['p_fake_given_real']:.3f} "
+        f"fake|fake={gap_metrics['p_fake_given_fake']:.3f})  "
+        f"time={elapsed:.0f}s"
+    )
+
+
 def load_checkpoint(path):
     return torch.load(path, weights_only=False)
 

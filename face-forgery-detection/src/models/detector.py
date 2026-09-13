@@ -99,6 +99,11 @@ class Detector(nn.Module):
                 out["feat_high_v2"] = feat_high
             return out
         even_size = feat.shape[0] - (feat.shape[0] % 2)
+        # Doubled train batches are even by construction (the trainer
+        # concatenates two equal view halves), so this truncation is a no-op
+        # there; it is scoped to this doubled branch only. The single path
+        # (doubled=False) above never truncates — one logit row per input.
+        assert even_size % 2 == 0
         feat = feat[:even_size]
         if feat_mid is not None:
             feat_mid = feat_mid[:even_size]

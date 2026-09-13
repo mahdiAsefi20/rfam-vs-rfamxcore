@@ -188,13 +188,91 @@ def _build_dataset(
     return dataset
 
 
+def _optimizer_cfg(cfg):
+    try:
+        return cfg.get("optimizer", {}) or {}
+    except AttributeError:
+        return cfg["optimizer"]
+
+
 def _build_optimizer(model, cfg):
-    opt_cfg = cfg.optimizer
-    return torch.optim.Adam(
-        model.parameters(),
-        lr=opt_cfg.get("lr", 0.001),
-        weight_decay=opt_cfg.get("weight_decay", 0.0001),
+    opt_cfg = _optimizer_cfg(cfg)
+    base_lr = float(opt_cfg.get("lr", 0.001))
+    weight_decay = float(opt_cfg.get("weight_decay", 0.0001))
+    head_lr_mult = float(opt_cfg.get("head_lr_mult", 1.0) or 1.0)
+    backbone = getattr(model, "backbone", None)
+    # Default head_lr_mult=1.0 keeps the legacy single param group exactly
+    # (checkpoint-compatible: optimizer state dicts keep one group). Only a
+    # non-1.0 multiplier splits pretrained backbone vs random head/attention.
+    if head_lr_mult == 1.0 or backbone is None:
+        return torch.optim.Adam(
+            model.parameters(),
+            lr=base_lr,
+            weight_decay=weight_decay,
+        )
+    backbone_ids = {id(p) for p in backbone.parameters()}
+    backbone_params = list(backbone.parameters())
+    head_params = [p for p in model.parameters() if id(p) not in backbone_ids]
+    if not head_params:
+        return torch.optim.Adam(
+            model.parameters(),
+            lr=base_lr,
+            weight_decay=weight_decay,
+        )
+    print(
+        f"[us17] param groups: backbone lr={base_lr} "
+        f"({len(backbone_params)} tensors) vs "
+        f"head/attention lr={base_lr * head_lr_mult} "
+        f"({len(head_params)} tensors, mult={head_lr_mult})"
     )
+    return torch.optim.Adam(
+        [
+            {"params": backbone_params, "lr": base_lr,
+             "weight_decay": weight_decay, "name": "backbone"},
+            {"params": head_params, "lr": base_lr * head_lr_mult,
+             "weight_decay": weight_decay, "name": "head"},
+        ]
+    )
+
+
+def _warmup_epochs(cfg):
+    try:
+        return int(_optimizer_cfg(cfg).get("warmup_epochs", 0) or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _apply_linear_warmup(optimizer, base_lrs, epoch, warmup_epochs):
+    """Linearly ramp each param group from base/warmup to base.
+
+    Called at the start of every epoch; a no-op once ``epoch`` reaches
+    ``warmup_epochs`` (or when warmup is 0 = legacy). Absolute-epoch based,
+    so a resumed run never replays warmup. The StepLR below derives each
+    step from its own base LRs and only takes over after warmup (we
+    re-apply the ramp every warming epoch, overwriting its post-step value).
+    Returns True while warming.
+    """
+    if warmup_epochs <= 0 or epoch >= warmup_epochs:
+        return False
+    scale = (epoch + 1) / warmup_epochs
+    for group, base in zip(optimizer.param_groups, base_lrs):
+        group["lr"] = base * scale
+    return True
+
+
+def _build_scheduler(optimizer, cfg, start_epoch=0):
+    """Legacy StepLR(10, 0.5); linear warmup (if any) is applied per-epoch.
+
+    ``optimizer.warmup_epochs=0`` (default) = current behavior, untouched.
+    When >0, :func:`_apply_linear_warmup` ramps each group (backbone base LR
+    and scaled head LR alike) over the first warmup_epochs epochs; the
+    StepLR keeps stepping every epoch as before. ``start_epoch`` is accepted
+    so callers pass resume state explicitly; the StepLR itself is stateless
+    across resume exactly as before (no new breakage), while warmup keys off
+    the absolute epoch and therefore cannot replay after resume.
+    """
+    _ = (cfg, start_epoch)
+    return torch.optim.lr_scheduler.StepLR(optimizer, step_size=10, gamma=0.5)
 
 
 def _build_losses(cfg, stratified=True):
@@ -341,8 +419,8 @@ def _log_issue6_options(cfg, model):
     bottleneck = getattr(model, "attention_bottleneck_ratio", 1)
     if bottleneck is None:
         bottleneck = int(attn.get("bottleneck_ratio", 1) or 1)
-    accum = training.get("accum_steps", training.get("gradient_accumulation_steps", 1))
-    freeze = training.get("freeze_early_bn_blocks", training.get("freeze_early_norm_blocks", 0))
+    accum = training.get("accum_steps", 1)
+    freeze = training.get("freeze_early_bn_blocks", 0)
     batch_size = training.get("batch_size", "?")
     try:
         effective = int(batch_size) * int(accum) if batch_size != "?" else "?"
@@ -443,6 +521,10 @@ def train(cfg, resume=None):
     _log_issue6_options(cfg, model)
 
     optimizer = _build_optimizer(model, cfg)
+    # Configured base LRs per group, captured before resume overwrites them;
+    # the linear warmup ramp keys off these, never off restored state.
+    base_lrs = [group["lr"] for group in optimizer.param_groups]
+    warmup_epochs = _warmup_epochs(cfg)
     loss_composite = _build_losses(cfg, stratified=stratified)
 
     start_epoch = 0
@@ -475,13 +557,14 @@ def train(cfg, resume=None):
         mlflow_log_fn=mlflow_log_fn,
     )
 
-    lr_scheduler = torch.optim.lr_scheduler.StepLR(optimizer, step_size=10, gamma=0.5)
+    lr_scheduler = _build_scheduler(optimizer, cfg, start_epoch=start_epoch)
 
     early_stopping = EarlyStopping(patience=training_cfg.get("patience", 5), mode="max")
 
     total_epochs = training_cfg.epochs
     device = next(model.parameters()).device
     for epoch in range(start_epoch, total_epochs):
+        _apply_linear_warmup(optimizer, base_lrs, epoch, warmup_epochs)
         train_metrics = trainer.train_epoch(epoch)
         val_metrics = trainer.validate(epoch)
         val_acc = val_metrics["acc"]

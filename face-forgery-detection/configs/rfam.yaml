@@ -5,6 +5,11 @@ backbone:
 attention:
   name: rfam
   num_scales: 3
+  # Attention width (issue #6 / spec User Story 16): paper-faithful default
+  # preserves the channel width through the first projection (conv1 2C->C, no
+  # bottleneck). Set bottleneck_ratio > 1 only as an explicit ablation; the
+  # training entrypoint logs it whenever it != 1.
+  bottleneck_ratio: 1
 fusion:
   name: mpsm
   patch_size: 5

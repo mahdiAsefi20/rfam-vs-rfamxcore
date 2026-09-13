@@ -1,4 +1,15 @@
 training_mode: rfam_core
+# 4-run ablation (spec User Story 18) — each thesis claim maps to one run,
+# all runnable from config alone (no code changes):
+#   run 1 (weight-only): as shipped (stratified + dataset balance + neutral CE).
+#   run 2 (RGB-only): set `rgb_only: true` below (frequency stream disabled).
+#   run 3 (high-only consistency): as shipped (`levels: high`); compare with
+#     `levels: full` (legacy) or `levels: staged` (+ mid/high weights below).
+#   run 4 (local-relation supervision): switch training_mode to rfam
+#     (see configs/rfam.yaml: MPSM + similarity_mse) on the same split.
+# RGB-only ablation (spec User Story 4): uncomment to disable the frequency
+# stream (both dual-stream paths carry RGB). Default false = dual-stream.
+# rgb_only: false
 backbone:
   name: xception
   fc_in_features: 3504
@@ -50,6 +61,15 @@ augmentation:
 optimizer:
   lr: 0.0002
   weight_decay: 0.00001
+  # Separate learning rates (spec User Story 17): head_lr_mult scales the
+  # random head/attention group vs the pretrained backbone (1.0 = legacy
+  # single LR, checkpoint-compatible). Try 5-10 so the encoder is not
+  # forgotten while the head catches up.
+  head_lr_mult: 1.0
+  # Linear warmup (spec User Story 17): 0 = off (legacy). When >0, each param
+  # group ramps from base/warmup_epochs to base over the first warmup_epochs
+  # epochs before the StepLR(10, 0.5) decay continues.
+  warmup_epochs: 0
 training:
   epochs: 50
   batch_size: 8
@@ -60,6 +80,9 @@ training:
   # Larger effective batch (issue #6 / spec User Story 9): effective batch =
   # batch_size * accum_steps. Default 1 = legacy per-batch stepping. Increase
   # (e.g. 2-4) to approach the published normalization regime on small GPUs.
+  # Known limitation: accumulation averages gradients, but BatchNorm still
+  # sees per-step micro-batch stats, so BN noise is NOT that of the full
+  # effective batch (use freeze_early_bn_blocks if running stats drift).
   accum_steps: 1
   # Frozen early normalization (issue #6 / spec User Story 10): 0 = off
   # (legacy, all BNs live). 1 freezes block_1 BNs (low slice), 2 adds block_2

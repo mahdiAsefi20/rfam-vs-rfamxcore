@@ -5,7 +5,7 @@ import torch
 from sklearn.metrics import roc_auc_score
 
 from evaluation.metrics import compute_fake_prob_gap, compute_tdr
-from trainer.common import AverageMeterDict
+from trainer.common import AverageMeterDict, format_epoch_summary, mean_feature_norm
 
 
 def _softmax(x, axis=1):
@@ -22,24 +22,24 @@ def _compute_accuracy(output, label):
 
 def _resolve_accum_steps(config):
     training = config.get("training", {}) or {}
-    for key in ("accum_steps", "gradient_accumulation_steps"):
-        if key in training and training[key] is not None:
-            steps = int(training[key])
-            if steps < 1:
-                raise ValueError(f"training.{key} must be >= 1, got {steps}")
-            return steps
-    return 1
+    steps = training.get("accum_steps", 1)
+    if steps is None:
+        return 1
+    steps = int(steps)
+    if steps < 1:
+        raise ValueError(f"training.accum_steps must be >= 1, got {steps}")
+    return steps
 
 
 def _resolve_frozen_bn_blocks(config):
     training = config.get("training", {}) or {}
-    for key in ("freeze_early_bn_blocks", "freeze_early_norm_blocks"):
-        if key in training and training[key] is not None:
-            n = int(training[key])
-            if n < 0:
-                raise ValueError(f"training.{key} must be >= 0, got {n}")
-            return n
-    return 0
+    n = training.get("freeze_early_bn_blocks", 0)
+    if n is None:
+        return 0
+    n = int(n)
+    if n < 0:
+        raise ValueError(f"training.freeze_early_bn_blocks must be >= 0, got {n}")
+    return n
 
 
 def _early_bn_modules(model, num_blocks):
@@ -166,6 +166,8 @@ class RFAMxCORETrainer:
         rgb, freq, label = batch
         doubled = self._is_doubled_batch(batch)
         if doubled:
+            # Doubled TwoTransform batch: concatenation of two equal view
+            # halves, hence even by construction.
             rgb = torch.cat(rgb, dim=0)
             freq = torch.cat(freq, dim=0)
             label = torch.cat([label, label], dim=0)
@@ -260,6 +262,7 @@ class RFAMxCORETrainer:
             for name, val in loss_dict.items():
                 metrics[f"loss_{name}"] = val.item()
             metrics["acc"] = acc
+            metrics["feat_norm"] = mean_feature_norm(model_out)
             meters.update(metrics, n)
             if self.record_batch_history:
                 self.batch_history.append(metrics)
@@ -272,15 +275,9 @@ class RFAMxCORETrainer:
         gap_metrics = compute_fake_prob_gap(scores_np, labels_np)
         tdr_metrics = compute_tdr(scores_np, labels_np)
         elapsed = time.time() - start
-        summary = (
-            f"Epoch {epoch+1} done  |  "
-            f"loss={meters.avg('loss'):.4f}  "
-            f"acc={meters.avg('acc'):.4f}  "
-            f"auc={epoch_auc:.4f}  "
-            f"gap={gap_metrics['gap']:.4f}  "
-            f"(fake|real={gap_metrics['p_fake_given_real']:.3f} "
-            f"fake|fake={gap_metrics['p_fake_given_fake']:.3f})  "
-            f"time={elapsed:.0f}s"
+        summary = format_epoch_summary(
+            "Epoch", epoch, meters.avg("loss"), meters.avg("acc"),
+            epoch_auc, gap_metrics, meters.avg("feat_norm"), elapsed,
         )
         print(summary)
 
@@ -288,6 +285,7 @@ class RFAMxCORETrainer:
             "loss": meters.avg("loss"),
             "acc": meters.avg("acc"),
             "auc": epoch_auc,
+            "feat_norm": meters.avg("feat_norm"),
             "time": elapsed,
             **gap_metrics,
         }
@@ -325,6 +323,7 @@ class RFAMxCORETrainer:
 
                 metrics = {"loss": total_loss.item()}
                 metrics["acc"] = acc
+                metrics["feat_norm"] = mean_feature_norm(model_out)
                 meters.update(metrics, n)
 
         labels_np = np.concatenate(all_labels)
@@ -333,15 +332,9 @@ class RFAMxCORETrainer:
         gap_metrics = compute_fake_prob_gap(scores_np, labels_np)
         tdr_metrics = compute_tdr(scores_np, labels_np)
         elapsed = time.time() - start
-        summary = (
-            f"Val {epoch+1} done  |  "
-            f"loss={meters.avg('loss'):.4f}  "
-            f"acc={meters.avg('acc'):.4f}  "
-            f"auc={epoch_auc:.4f}  "
-            f"gap={gap_metrics['gap']:.4f}  "
-            f"(fake|real={gap_metrics['p_fake_given_real']:.3f} "
-            f"fake|fake={gap_metrics['p_fake_given_fake']:.3f})  "
-            f"time={elapsed:.0f}s"
+        summary = format_epoch_summary(
+            "Val", epoch, meters.avg("loss"), meters.avg("acc"),
+            epoch_auc, gap_metrics, meters.avg("feat_norm"), elapsed,
         )
         print(summary)
 
@@ -349,6 +342,7 @@ class RFAMxCORETrainer:
             "loss": meters.avg("loss"),
             "acc": meters.avg("acc"),
             "auc": epoch_auc,
+            "feat_norm": meters.avg("feat_norm"),
             **gap_metrics,
         }
         for thr, val in tdr_metrics.items():

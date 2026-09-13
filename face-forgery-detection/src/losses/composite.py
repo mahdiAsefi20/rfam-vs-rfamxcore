@@ -1,3 +1,5 @@
+import warnings
+
 import torch.nn as nn
 
 from registry import LOSSES
@@ -80,12 +82,26 @@ class LossComposite(nn.Module):
             pair = self._level_pair(model_output, "feat_mid")
             if pair is None:
                 pair = self._level_pair(model_output, "feat")
+                if pair is not None:
+                    warnings.warn(
+                        f"consistency levels='mid' requested but level features absent; "
+                        f"falling back to full vector for {name!r}.",
+                        UserWarning,
+                        stacklevel=3,
+                    )
             return loss_fn(*pair) if pair is not None else None
         if levels == "staged":
             mid = self._level_pair(model_output, "feat_mid")
             high = self._level_pair(model_output, "feat_high")
             if mid is None or high is None:
                 pair = self._level_pair(model_output, "feat")
+                if pair is not None:
+                    warnings.warn(
+                        f"consistency levels='staged' requested but level features absent; "
+                        f"falling back to full vector for {name!r}.",
+                        UserWarning,
+                        stacklevel=3,
+                    )
                 return loss_fn(*pair) if pair is not None else None
             mid_w = cfg.get("mid_weight", DEFAULT_MID_WEIGHT)
             high_w = cfg.get("high_weight", DEFAULT_HIGH_WEIGHT)
@@ -95,6 +111,13 @@ class LossComposite(nn.Module):
         pair = self._level_pair(model_output, "feat_high")
         if pair is None:
             pair = self._level_pair(model_output, "feat")
+            if pair is not None:
+                warnings.warn(
+                    f"consistency levels='high' requested but level features absent; "
+                    f"falling back to full vector for {name!r}.",
+                    UserWarning,
+                    stacklevel=3,
+                )
         return loss_fn(*pair) if pair is not None else None
 
     def _compute_loss(self, name, loss_fn, model_output, labels):

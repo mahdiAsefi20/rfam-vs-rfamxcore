@@ -44,6 +44,8 @@ def validate_config(cfg):
     _validate_sampler(cfg)
     _validate_single_balancing_rule(cfg)
     _validate_issue6_options(cfg)
+    _validate_optimizer_options(cfg)
+    _reject_removed_aliases(cfg)
 
 
 def _sampler_name(cfg):
@@ -87,23 +89,21 @@ def _explicit_non_neutral_weights(cfg):
 def _validate_issue6_options(cfg):
     """Fail fast on malformed issue #6 knobs; missing keys keep legacy defaults."""
     training = cfg.get("training", None) or {}
-    for key in ("accum_steps", "gradient_accumulation_steps"):
-        val = training.get(key, None)
-        if val is not None and (not isinstance(val, int) or val < 1):
-            # OmegaConf may give non-int numerics; coerce check via int().
-            try:
-                if int(val) < 1:
-                    raise ValueError
-            except ValueError:
-                raise ValueError(f"training.{key} must be an int >= 1, got {val!r}")
-    for key in ("freeze_early_bn_blocks", "freeze_early_norm_blocks"):
-        val = training.get(key, None)
-        if val is not None:
-            try:
-                if int(val) < 0:
-                    raise ValueError
-            except ValueError:
-                raise ValueError(f"training.{key} must be an int >= 0, got {val!r}")
+    val = training.get("accum_steps", None)
+    if val is not None:
+        # OmegaConf may give non-int numerics; coerce check via int().
+        try:
+            if int(val) < 1:
+                raise ValueError
+        except ValueError:
+            raise ValueError(f"training.accum_steps must be an int >= 1, got {val!r}")
+    val = training.get("freeze_early_bn_blocks", None)
+    if val is not None:
+        try:
+            if int(val) < 0:
+                raise ValueError
+        except ValueError:
+            raise ValueError(f"training.freeze_early_bn_blocks must be an int >= 0, got {val!r}")
     attn = cfg.get("attention", None) or {}
     if "bottleneck_ratio" in attn and attn["bottleneck_ratio"] is not None:
         try:
@@ -134,7 +134,58 @@ def _validate_issue6_options(cfg):
                         raise ValueError(f"loss {name!r} has invalid {wkey}={w!r}: must be >= 0.")
 
 
+def _validate_optimizer_options(cfg):
+    """Fail fast on malformed US17 optimizer knobs; missing keys keep legacy defaults."""
+    optimizer = cfg.get("optimizer", None) or {}
+    if "head_lr_mult" in optimizer and optimizer["head_lr_mult"] is not None:
+        try:
+            ok = float(optimizer["head_lr_mult"]) > 0
+        except (TypeError, ValueError):
+            ok = False
+        if not ok:
+            raise ValueError(
+                "optimizer.head_lr_mult must be a float > 0 "
+                f"(1.0=legacy single LR), got {optimizer['head_lr_mult']!r}"
+            )
+    if "warmup_epochs" in optimizer and optimizer["warmup_epochs"] is not None:
+        try:
+            ok = int(optimizer["warmup_epochs"]) >= 0
+        except (TypeError, ValueError):
+            ok = False
+        if not ok:
+            raise ValueError(
+                "optimizer.warmup_epochs must be an int >= 0 "
+                f"(0=legacy, no warmup), got {optimizer['warmup_epochs']!r}"
+            )
+
+
+#: Removed alias keys: one canonical key per knob. Presence fails fast with
+#: a pointer to the canonical name so old configs break loudly, not silently.
+_REMOVED_ALIASES = {
+    ("training", "gradient_accumulation_steps"): "training.accum_steps",
+    ("training", "freeze_early_norm_blocks"): "training.freeze_early_bn_blocks",
+}
+
+
+def _reject_removed_aliases(cfg):
+    training = cfg.get("training", None) or {}
+    for (section, alias), canonical in _REMOVED_ALIASES.items():
+        _ = section
+        if alias in training:
+            raise ValueError(
+                f"{section}.{alias} was removed: use {canonical} instead."
+            )
+    for key in list(training.keys()):
+        if key != "val_sampler_seed" and "sampler_seed" in key:
+            raise ValueError(
+                f"training.{key} is not a known key: use training.val_sampler_seed."
+            )
+
+
 def _validate_single_balancing_rule(cfg):
+    # NOTE: the spec text said "warns" on triple balancing, but fail-fast
+    # raise is the diagnosed-safe behavior: neutralizing silently would hide
+    # which rule actually balanced the run, so the guard stays a hard error.
     """Reject the triple combination: stratified batches + dataset 1:1 balance
     + non-neutral class weights.
 

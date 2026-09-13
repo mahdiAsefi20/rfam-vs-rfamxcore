@@ -1,3 +1,4 @@
+import pytest
 import torch
 
 from losses.ce import WeightedCELoss
@@ -270,7 +271,8 @@ class TestLossComposite:
             "feat_v2": torch.randn(4, 64),
         }
         labels = torch.randint(0, 2, (4,))
-        total, details = composite(model_output, labels)
+        with pytest.warns(UserWarning, match="falling back to full vector"):
+            total, details = composite(model_output, labels)
         assert total.ndim == 0
         assert "ce" in details
         assert "consistency_cos" in details
@@ -312,7 +314,7 @@ class TestLossComposite:
         import yaml
         with open("configs/rfam_core.yaml") as f:
             cfg = yaml.safe_load(f)
-        loss_cfg = {l["name"]: l["weight"] for l in cfg["loss"]}
+        loss_cfg = {entry["name"]: entry["weight"] for entry in cfg["loss"]}
         ce_weight = loss_cfg.get("ce", 1.0)
         consistency_weight = loss_cfg.get("consistency_cos", 1.0)
         ratio = consistency_weight / ce_weight

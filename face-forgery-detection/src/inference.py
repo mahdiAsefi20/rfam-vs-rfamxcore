@@ -109,7 +109,10 @@ class Inferencer:
         rgb = rgb.to(self.device)
         freq = freq.to(self.device)
         with torch.no_grad():
-            output = self.model(rgb, freq)
+            if getattr(self.model, "mode", None) == "rfam_core":
+                output = self.model(rgb, freq, doubled=False)
+            else:
+                output = self.model(rgb, freq)
         return output
 
     def run(self, data_loader, output_dir=None):

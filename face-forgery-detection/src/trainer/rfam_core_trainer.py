@@ -60,9 +60,14 @@ class RFAMxCORETrainer:
             self.scaler = None
             self.amp_enabled = False
 
+    @staticmethod
+    def _is_doubled_batch(batch):
+        return isinstance(batch[0], (list, tuple))
+
     def _process_batch(self, batch):
         rgb, freq, label = batch
-        if isinstance(rgb, (list, tuple)):
+        doubled = self._is_doubled_batch(batch)
+        if doubled:
             rgb = torch.cat(rgb, dim=0)
             freq = torch.cat(freq, dim=0)
             label = torch.cat([label, label], dim=0)
@@ -117,6 +122,7 @@ class RFAMxCORETrainer:
         print(f"{'='*60}")
 
         for batch_idx, batch in enumerate(self.train_loader):
+            doubled = self._is_doubled_batch(batch)
             rgb, freq, label = self._process_batch(batch)
             n = label.size(0)
 
@@ -124,13 +130,13 @@ class RFAMxCORETrainer:
 
             if self.amp_enabled:
                 with torch.amp.autocast(device_type=self.device.type):
-                    model_out = self.model(rgb, freq)
+                    model_out = self.model(rgb, freq, doubled=doubled)
                     total_loss, loss_dict = self.loss_composite(model_out, label)
                 self.scaler.scale(total_loss).backward()
                 self.scaler.step(self.optimizer)
                 self.scaler.update()
             else:
-                model_out = self.model(rgb, freq)
+                model_out = self.model(rgb, freq, doubled=doubled)
                 total_loss, loss_dict = self.loss_composite(model_out, label)
                 total_loss.backward()
                 self.optimizer.step()
@@ -185,10 +191,11 @@ class RFAMxCORETrainer:
 
         with torch.no_grad():
             for batch in self.val_loader:
+                doubled = self._is_doubled_batch(batch)
                 rgb, freq, label = self._process_batch(batch)
                 n = label.size(0)
 
-                model_out = self.model(rgb, freq)
+                model_out = self.model(rgb, freq, doubled=doubled)
                 total_loss, loss_dict = self.loss_composite(model_out, label)
 
                 logits = model_out["logits"].detach().cpu().numpy()

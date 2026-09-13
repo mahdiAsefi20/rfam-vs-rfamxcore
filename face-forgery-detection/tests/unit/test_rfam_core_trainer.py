@@ -179,7 +179,41 @@ class TestRFAMxCORETrainer:
         assert m_full["auc"] == pytest.approx(m_ce["auc"])
 
     def test_train_epoch_includes_consistency_loss(self):
-        trainer = self._make_trainer(size=8, batch_size=4)
+        # Consistency needs two distinct views: use a doubled TwoTransform-style
+        # batch, otherwise feat_v1 == feat_v2 and the loss is trivially zero.
+        from trainer.rfam_core_trainer import RFAMxCORETrainer
+
+        backbone = XceptionBackbone(fc_in_features=3504, num_classes=2, pretrained=False)
+        fusion = ConcatFusion()
+        model = Detector(backbone=backbone, fusion=fusion, mode="rfam_core", num_classes=2)
+
+        class _DoubledDataset(Dataset):
+            def __len__(self):
+                return 8
+
+            def __getitem__(self, idx):
+                torch.manual_seed(idx)
+                v1 = torch.randn(3, 299, 299)
+                v2 = torch.randn(3, 299, 299) + 1.0
+                f1 = torch.randn(3, 299, 299)
+                f2 = torch.randn(3, 299, 299) + 1.0
+                return [v1, v2], [f1, f2], float(idx % 2)
+
+        loader = DataLoader(_DoubledDataset(), batch_size=4, shuffle=False)
+        optimizer = torch.optim.Adam(model.parameters(), lr=0.001)
+        loss_composite = LossComposite([
+            {"name": "ce", "weight": 1.0, "real_weight": 1.0},
+            {"name": "consistency_cos", "weight": 0.1},
+        ])
+        trainer = RFAMxCORETrainer(
+            model=model,
+            train_loader=loader,
+            val_loader=loader,
+            optimizer=optimizer,
+            loss_composite=loss_composite,
+            config={"training": {"amp": False}},
+        )
         metrics = trainer.train_epoch(epoch=0)
         assert "loss_consistency_cos" in metrics
+        assert metrics["loss_consistency_cos"] > 0
         assert metrics["loss"] > metrics["loss_ce"]

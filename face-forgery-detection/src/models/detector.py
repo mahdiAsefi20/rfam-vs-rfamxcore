@@ -52,9 +52,16 @@ class Detector(nn.Module):
         logits = self.head(pred_sim.view(b, -1))
         return {"logits": logits, "pred_sim": pred_sim}
 
-    def forward_rfam_core(self, rgb, freq):
+    def forward_rfam_core(self, rgb, freq, doubled=True):
         streams = self._process_dual_stream(rgb, freq)
         feat = self.fusion.compute(streams)
+        if not doubled:
+            # Eval / single-view / odd batch: one logit row per input, no
+            # view-splitting. feat_v1/v2 alias the full batch so the keys stay
+            # present and the consistency loss (if evaluated) is trivially 0
+            # instead of pairing unrelated samples.
+            logits = self.head(feat)
+            return {"logits": logits, "feat_v1": feat, "feat_v2": feat}
         even_size = feat.shape[0] - (feat.shape[0] % 2)
         feat = feat[:even_size]
         split = even_size // 2
@@ -63,7 +70,7 @@ class Detector(nn.Module):
         feat_v2 = feat[split:]
         return {"logits": logits, "feat_v1": feat_v1, "feat_v2": feat_v2}
 
-    def forward(self, rgb, freq):
+    def forward(self, rgb, freq, doubled=True):
         if self.mode == "rfam":
             return self.forward_rfam(rgb, freq)
-        return self.forward_rfam_core(rgb, freq)
+        return self.forward_rfam_core(rgb, freq, doubled=doubled)

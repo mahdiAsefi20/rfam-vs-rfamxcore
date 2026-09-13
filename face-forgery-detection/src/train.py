@@ -86,6 +86,26 @@ def _build_fusion(cfg):
     return FUSIONS.get(fusion_cfg.name)()
 
 
+def _build_detector(cfg, backbone, fusion):
+    # Attention width: paper-faithful preserved width by default
+    # (bottleneck_ratio=1, i.e. conv1 2C->C with no squeeze). Values >1 enable
+    # the bottleneck ablation and are logged below.
+    attn_cfg = cfg.get("attention", {}) or {}
+    try:
+        bottleneck_ratio = int(attn_cfg.get("bottleneck_ratio", 1))
+    except Exception:
+        bottleneck_ratio = 1
+    if bottleneck_ratio is None or bottleneck_ratio < 1:
+        bottleneck_ratio = 1
+    return Detector(
+        backbone=backbone,
+        fusion=fusion,
+        mode=cfg.training_mode,
+        num_classes=2,
+        attention_bottleneck_ratio=bottleneck_ratio,
+    )
+
+
 def _build_transforms(cfg):
     aug_cfg = cfg.augmentation
     transform = get_augmentation(name=aug_cfg.name, include_normalize=False)
@@ -199,6 +219,37 @@ def _build_mflow_log_fn():
     return lambda metrics, step: mlflow.log_metrics(metrics, step=step)
 
 
+def _log_issue6_options(cfg, model):
+    """Log issue #6 ablation knobs so thesis runs are defensible."""
+    training = cfg.get("training", {}) or {}
+    attn = cfg.get("attention", {}) or {}
+    bottleneck = getattr(model, "attention_bottleneck_ratio", 1)
+    if bottleneck is None:
+        bottleneck = int(attn.get("bottleneck_ratio", 1) or 1)
+    accum = training.get("accum_steps", training.get("gradient_accumulation_steps", 1))
+    freeze = training.get("freeze_early_bn_blocks", training.get("freeze_early_norm_blocks", 0))
+    batch_size = training.get("batch_size", "?")
+    try:
+        effective = int(batch_size) * int(accum) if batch_size != "?" else "?"
+    except Exception:
+        effective = "?"
+    levels = None
+    try:
+        for entry in cfg.get("loss", []) or []:
+            if str(entry.get("name", "")).startswith("consistency_"):
+                levels = entry.get("levels", "high (default)")
+                break
+    except Exception:
+        pass
+    print(
+        f"[issue#6] consistency levels={levels}, "
+        f"attention bottleneck_ratio={bottleneck} "
+        f"({'preserved width (paper)' if int(bottleneck or 1) == 1 else 'BOTTLENECK ablation'}), "
+        f"effective batch={effective} (batch_size={batch_size} x accum_steps={accum}), "
+        f"freeze_early_bn_blocks={freeze}"
+    )
+
+
 def train(cfg, resume=None):
     # Fail fast on triple balancing even for programmatic callers that bypass
     # load_config (the CLI path already validates; this is idempotent there).
@@ -252,12 +303,9 @@ def train(cfg, resume=None):
 
     backbone = _build_backbone(cfg)
     fusion = _build_fusion(cfg)
-    model = Detector(
-        backbone=backbone,
-        fusion=fusion,
-        mode=cfg.training_mode,
-        num_classes=2,
-    )
+    model = _build_detector(cfg, backbone, fusion)
+
+    _log_issue6_options(cfg, model)
 
     optimizer = _build_optimizer(model, cfg)
     loss_composite = _build_losses(cfg, stratified=stratified)

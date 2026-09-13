@@ -14,12 +14,12 @@ class FocalLoss(nn.Module):
         self.fake_weight = fake_weight
 
     def forward(self, logits, labels):
-        weight = torch.tensor(
-            [self.real_weight, self.fake_weight],
-            dtype=torch.float,
-            device=logits.device,
-        )
-        ce = F.cross_entropy(logits, labels, weight=weight, reduction="none")
+        ce = F.cross_entropy(logits, labels, reduction="none")
         pt = torch.exp(-ce)
         focal_weight = (1.0 - pt) ** self.gamma
-        return (focal_weight * ce).mean()
+        class_weight = torch.tensor(
+            [self.real_weight, self.fake_weight],
+            dtype=ce.dtype,
+            device=logits.device,
+        )[labels]
+        return (focal_weight * ce * class_weight).mean()

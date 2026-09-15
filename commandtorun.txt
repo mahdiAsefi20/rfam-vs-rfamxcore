@@ -1,2 +1,2 @@
 in face-forgery-detection
-PYTHONPATH=src python src/train.py --config configs/rfam.yaml
+PYTHONPATH=src python src/train.py --config configs/rfam_core.yaml

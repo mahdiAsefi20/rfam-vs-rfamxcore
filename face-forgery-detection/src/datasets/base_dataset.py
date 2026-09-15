@@ -1,10 +1,12 @@
 import math
 import os
+import random
 
 import numpy as np
 import torch
 from PIL import Image
 from torch.utils.data import Dataset
+from torchvision.transforms.functional import to_pil_image, to_tensor
 
 from registry import DATASETS
 
@@ -34,6 +36,17 @@ def make_similarity_map(mask_img, k):
     return sim
 
 
+def _capture_rng_state():
+    """Snapshot the CPU RNGs consumed by torchvision/albumentations transforms."""
+    return (random.getstate(), np.random.get_state(), torch.get_rng_state())
+
+
+def _restore_rng_state(state):
+    random.setstate(state[0])
+    np.random.set_state(state[1])
+    torch.set_rng_state(state[2])
+
+
 @DATASETS.register("base")
 class BaseDataset(Dataset):
     def __init__(
@@ -45,6 +58,8 @@ class BaseDataset(Dataset):
         normalize=None,
         mode="rfam",
         quality="c23",
+        freq_normalize=None,
+        rgb_only=False,
     ):
         super().__init__()
         self.root = root
@@ -54,6 +69,11 @@ class BaseDataset(Dataset):
         self.normalize = normalize
         self.mode = mode
         self.quality = quality
+        # Independent normalization for the frequency stream. None means
+        # "same as RGB" (legacy behavior).
+        self.freq_normalize = freq_normalize
+        # RGB-only ablation: frequency stream disabled, both streams carry RGB.
+        self.rgb_only = rgb_only
         self.imgs = []
         self._filename_to_path = {}
 
@@ -84,6 +104,32 @@ class BaseDataset(Dataset):
             return type(view)(self.normalize(v) for v in view)
         return self.normalize(view)
 
+    def _apply_freq_normalize(self, view):
+        norm = self.freq_normalize if self.freq_normalize is not None else self.normalize
+        if norm is None:
+            return view
+        if isinstance(view, (list, tuple)):
+            return type(view)(norm(v) for v in view)
+        return norm(view)
+
+    @staticmethod
+    def _clone_view(view):
+        if isinstance(view, (list, tuple)):
+            return type(view)(v.clone() if torch.is_tensor(v) else v for v in view)
+        return view.clone() if torch.is_tensor(view) else view
+
+    @staticmethod
+    def _clean_tensor(image):
+        """Deterministic [0, 1] float view of the clean (pre-augmentation) image."""
+        if isinstance(image, torch.Tensor):
+            t = image.detach().cpu()
+            if t.dtype == torch.uint8:
+                return t.float() / 255.0
+            return t.float()
+        if isinstance(image, Image.Image):
+            return to_tensor(image)
+        return torch.from_numpy(np.asarray(image)).permute(2, 0, 1).float() / 255.0
+
     def _load_image(self, idx):
         """Hook for subclasses to substitute/transform the raw sample image."""
         img_path, _ = self.imgs[idx]
@@ -91,6 +137,46 @@ class BaseDataset(Dataset):
 
     def _augmented_view(self, image):
         return self.transform(image) if self.transform else image
+
+    def _joint_augmented_views(self, image, freq_clean):
+        """Apply the augmentation to RGB and frequency with identical randomness.
+
+        The frequency cue is built from the clean image first; replaying the
+        same stochastic augmentation on the frequency view keeps both streams
+        spatially aligned. The RNG state is rewound between the two calls so
+        both draw identical parameters, then left advanced exactly as if the
+        transform had run once.
+        """
+        if self.transform is None:
+            return self._clean_tensor(image), freq_clean
+        freq_pil = to_pil_image(freq_clean.detach().cpu().clamp(0.0, 1.0))
+        state = _capture_rng_state()
+        rgb_view = self.transform(image)
+        _restore_rng_state(state)
+        freq_view = self.transform(freq_pil)
+        return rgb_view, freq_view
+
+    def _dual_stream_views(self, image):
+        """Return the (rgb, freq) views honoring rgb_only / cue configuration.
+
+        Return-tuple conventions per training mode are unchanged; only how the
+        two streams are built differs.
+        """
+        if self.rgb_only:
+            rgb_view = self._augmented_view(image)
+            rgb = self._apply_normalize(rgb_view)
+            return rgb, self._clone_view(rgb)
+        if self.freq_cue is None:
+            rgb_view = self._augmented_view(image)
+            rgb = self._apply_normalize(rgb_view)
+            freq = self._apply_normalize(rgb_view)
+            return rgb, freq
+        clean = self._clean_tensor(image)
+        freq_clean = self.freq_cue(clean)
+        rgb_view, freq_view = self._joint_augmented_views(image, freq_clean)
+        rgb = self._apply_normalize(rgb_view)
+        freq = self._apply_freq_normalize(freq_view)
+        return rgb, freq
 
     def __getitem__(self, idx):
         img_path, label = self.imgs[idx]
@@ -111,17 +197,11 @@ class BaseDataset(Dataset):
             sim_tensor = torch.from_numpy(similarity_map).float()
             sim_tensor = sim_tensor.view(similarity_map.shape[0], similarity_map.shape[1])
 
-            rgb_view = self._augmented_view(image)
-            freq = self.freq_cue(rgb_view) if self.freq_cue else rgb_view
-            rgb = self._apply_normalize(rgb_view)
-            freq = self._apply_normalize(freq)
+            rgb, freq = self._dual_stream_views(image)
 
             return rgb, freq, float(label), sim_tensor, img_path
 
-        rgb_view = self._augmented_view(image)
-        freq = self.freq_cue(rgb_view) if self.freq_cue else rgb_view
-        rgb = self._apply_normalize(rgb_view)
-        freq = self._apply_normalize(freq)
+        rgb, freq = self._dual_stream_views(image)
 
         return rgb, freq, float(label)
 

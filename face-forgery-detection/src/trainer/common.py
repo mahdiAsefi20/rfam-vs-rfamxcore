@@ -73,14 +73,65 @@ def save_checkpoint(state, path):
     torch.save(state, path)
 
 
+def mean_feature_norm(model_output):
+    """Mean per-sample L2 norm of the classification features.
+
+    Prefers the doubled-view fused features (feat_v1/feat_v2), then the
+    single fused vector (feat), then the RFAM similarity map (pred_sim),
+    then logits as a last resort. Returns a python float; 0.0 when no
+    feature tensor is present.
+    """
+    import torch as _torch
+
+    candidates = []
+    if "feat_v1" in model_output and "feat_v2" in model_output:
+        candidates = [model_output["feat_v1"], model_output["feat_v2"]]
+    elif "feat" in model_output:
+        candidates = [model_output["feat"]]
+    elif "pred_sim" in model_output:
+        candidates = [model_output["pred_sim"]]
+    elif "logits" in model_output:
+        candidates = [model_output["logits"]]
+    if not candidates:
+        return 0.0
+    norms = []
+    with _torch.no_grad():
+        for t in candidates:
+            flat = t.detach().reshape(t.shape[0], -1).float()
+            norms.append(flat.norm(p=2, dim=1).mean().item())
+    return float(sum(norms) / len(norms))
+
+
+def format_epoch_summary(tag, epoch, loss, acc, auc, gap_metrics, feat_norm, elapsed):
+    """One-line epoch summary shared by both trainers.
+
+    ``tag`` is "Epoch" (train) or "Val" (validate); gap metrics follow the
+    existing gap/TDR logging style with feat_norm alongside.
+    """
+    return (
+        f"{tag} {epoch+1} done  |  "
+        f"loss={loss:.4f}  "
+        f"acc={acc:.4f}  "
+        f"auc={auc:.4f}  "
+        f"feat_norm={feat_norm:.4f}  "
+        f"gap={gap_metrics['gap']:.4f}  "
+        f"(fake|real={gap_metrics['p_fake_given_real']:.3f} "
+        f"fake|fake={gap_metrics['p_fake_given_fake']:.3f})  "
+        f"time={elapsed:.0f}s"
+    )
+
+
 def load_checkpoint(path):
     return torch.load(path, weights_only=False)
 
 
 class StratifiedBatchSampler(Sampler):
-    def __init__(self, labels, batch_size, drop_last=True):
+    def __init__(self, labels, batch_size, drop_last=True, seed=None):
         self.batch_size = batch_size
         self.drop_last = drop_last
+        #: Fixed seed for deterministic (validation) ordering. None keeps the
+        #: per-epoch random ordering used for training.
+        self.seed = seed
         self.label_to_indices = defaultdict(list)
         for idx, label in enumerate(labels):
             self.label_to_indices[int(label)].append(idx)
@@ -103,9 +154,15 @@ class StratifiedBatchSampler(Sampler):
         return self._num_batches
 
     def __iter__(self):
+        # A fresh generator per epoch: a fixed seed yields the identical
+        # ordering every epoch (validation), None stays random (training).
+        gen = None
+        if self.seed is not None:
+            gen = torch.Generator()
+            gen.manual_seed(self.seed)
         per_class = {}
         for c, indices in self.label_to_indices.items():
-            perm = torch.randperm(len(indices)).tolist()
+            perm = torch.randperm(len(indices), generator=gen).tolist()
             per_class[c] = [indices[i] for i in perm]
 
         batches = []
@@ -124,6 +181,13 @@ class StratifiedBatchSampler(Sampler):
                 for i in range(0, len(remainder), self.batch_size):
                     batches.append(remainder[i:i + self.batch_size])
 
-        random_order = torch.randperm(len(batches)).tolist()
+        # Unseeded (training): reshuffle batch order every epoch. Fixed-seed
+        # (validation): keep construction order — stratified full batches
+        # first, remainder tail last — so logs never lead with fake-only
+        # batches and the order is identical every epoch.
+        if self.seed is None:
+            random_order = torch.randperm(len(batches), generator=gen).tolist()
+        else:
+            random_order = list(range(len(batches)))
         for i in random_order:
             yield batches[i]

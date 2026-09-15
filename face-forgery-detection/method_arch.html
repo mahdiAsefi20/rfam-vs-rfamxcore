@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RFAMxCORE — Method Architecture (paper figure)</title>
+<style>
+  body{font-family:Arial,Helvetica,sans-serif;max-width:1200px;margin:0 auto;padding:24px;color:#111;background:#fff}
+  h1{font-size:1.4rem} h2{font-size:1.1rem;margin-top:1.6em;color:#7f1d1d}
+  figure{margin:0;border:1px solid #ddd;border-radius:8px;padding:12px;background:#fff}
+  figure img{width:100%;height:auto}
+  figcaption{font-size:.9rem;color:#333;margin-top:8px;line-height:1.6}
+  code{background:#f3f4f6;padding:1px 6px;border-radius:4px;font-size:.85em}
+  pre{background:#111827;color:#e5e7eb;padding:12px;border-radius:8px;overflow:auto;font-size:.8rem}
+  .note{background:#fffbeb;border:1px solid #fcd34d;padding:10px 14px;border-radius:8px;margin:12px 0;font-size:.9rem}
+  @media print{ .noprint{display:none} figure{border:none} }
+</style>
+</head>
+<body>
+
+<h1>RFAMxCORE — Method Architecture</h1>
+<p>Vector paper figure: <code>method_arch.svg</code> (this page embeds it below). All tensor shapes were verified by an actual forward pass (Xception @299px).</p>
+
+<figure>
+<img src="method_arch.svg" alt="RFAMxCORE dual-stream RGB-frequency architecture with cross-view consistency">
+<figcaption><b>Figure.</b> RFAMxCORE architecture as trained. Each face yields two augmented views (TwoTransform); a DCT high-pass frequency cue (&alpha; = 0.33) is built on the clean image and geometrically replayed alongside RGB. A shared Xception backbone encodes both streams; RFAM gates (1&times;1 &rarr; BN &rarr; ReLU, 3&times;3 &rarr; sigmoid) reweight RGB and frequency features at three scales (19&times;19&times;728, 19&times;19&times;728, 10&times;10&times;2048). Gap-pooled streams are concatenated (7008-d) and classified by a linear head trained with focal loss (&gamma; = 2.0); a squared-cosine consistency loss (&times;2.0) on the high-level slice (4096-d) aligns the two views during training only. Model selection uses validation AUC with per-manipulation reporting.</figcaption>
+</figure>
+
+<h2 class="noprint">For the paper (export to PDF/EPS)</h2>
+<div class="note noprint">SVG is resolution-independent — journals prefer it. Convert with Inkscape or rsvg-convert, then include via <code>\includegraphics</code>:</div>
+<pre class="noprint"># PDF for pdflatex
+inkscape method_arch.svg --export-type=pdf --export-filename=method_arch.pdf
+# or: rsvg-convert -f pdf method_arch.svg -o method_arch.pdf
+# EPS (legacy venues)
+inkscape method_arch.svg --export-type=eps --export-filename=method_arch.eps</pre>
+
+<h2>What the figure shows (mapping to implementation)</h2>
+<ul>
+<li><b>Two views:</b> TwoTransform over the DFDC_selim pipeline; validation uses a single unaugmented view.</li>
+<li><b>Frequency cue:</b> DCT &rarr; triangular high-pass (&alpha;=0.33) &rarr; IDCT on the clean image, joint geometric replay, independent normalization (<code>rgb_only</code> flag disables the stream).</li>
+<li><b>Backbone:</b> shared ImageNet-initialized Xception; block_1 &rarr; 19&times;19&times;728, block_2 &rarr; 19&times;19&times;728, block_3 &rarr; 10&times;10&times;2048.</li>
+<li><b>RFAM gates (&times;):</b> concatenated RGB+frequency &rarr; 1&times;1/BN/ReLU &rarr; 3&times;3/sigmoid &rarr; A&#8321;,A&#8322;; gated features feed the next block.</li>
+<li><b>Fusion + head:</b> per-stream GAP at native resolution, concat to 7008-d (1456+1456+4096), linear head 7008&rarr;2.</li>
+<li><b>Losses:</b> focal (&gamma;=2.0, neutral weights) on both views' logits; squared-cosine consistency (&times;2.0) on the L2-normalized 4096-d high slice, training only.</li>
+<li><b>Regime:</b> single balancing rule, AUC-based selection, per-manipulation (DF/F2F/FS/NT) reporting.</li>
+</ul>
+
+</body>
+</html>

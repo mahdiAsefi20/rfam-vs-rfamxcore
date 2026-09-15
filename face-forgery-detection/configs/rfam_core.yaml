@@ -1,18 +1,49 @@
 training_mode: rfam_core
+# 4-run ablation (spec User Story 18) — each thesis claim maps to one run,
+# all runnable from config alone (no code changes):
+#   run 1 (weight-only): as shipped (stratified + dataset balance + neutral CE).
+#   run 2 (RGB-only): set `rgb_only: true` below (frequency stream disabled).
+#   run 3 (high-only consistency): as shipped (`levels: high`); compare with
+#     `levels: full` (legacy) or `levels: staged` (+ mid/high weights below).
+#   run 4 (local-relation supervision): switch training_mode to rfam
+#     (see configs/rfam.yaml: MPSM + similarity_mse) on the same split.
+# RGB-only ablation (spec User Story 4): uncomment to disable the frequency
+# stream (both dual-stream paths carry RGB). Default false = dual-stream.
+# rgb_only: false
 backbone:
   name: xception
   fc_in_features: 3504
 attention:
   name: rfam
   num_scales: 3
+  # Attention width (issue #6 / spec User Story 16): paper-faithful default
+  # preserves the channel width through the first projection (conv1 2C->C, no
+  # bottleneck). Set bottleneck_ratio > 1 (e.g. 2 or 4) only as an explicit
+  # capacity ablation; the training entrypoint logs it whenever it != 1.
+  bottleneck_ratio: 1
 fusion:
   name: concat
 loss:
   - name: ce
     weight: 1.0
-    real_weight: 4.0
+    # Single balancing rule: stratified batches + dataset 1:1 balance already
+    # balance the classes, so classification weights stay neutral. Explicit
+    # config always wins over the sampler default; any non-neutral weights
+    # combined with both mechanisms above fail config validation.
+    real_weight: 1.0
+    fake_weight: 1.0
   - name: consistency_cos
     weight: 2.0
+    # Consistency scope (issue #6 / spec User Stories 5-6): high-level semantic
+    # slice only by default, so augmentation-sensitive low-level features are
+    # not forced invariant. levels: high (default) | full (legacy full
+    # multi-scale vector) | mid | staged (mid+high weighted below).
+    levels: high
+    # Staged trade-off (reference single-stream variant 0.3/0.7): only used
+    # when levels=staged; outer weight above still scales the total, i.e.
+    # contribution = weight * (mid_weight * L_mid + high_weight * L_high).
+    mid_weight: 0.3
+    high_weight: 0.7
 dataset: 
   name: ffpp 
   root: /mnt/d/Dataset/FF_nys_prep_with_mask/ 
@@ -30,9 +61,34 @@ augmentation:
 optimizer:
   lr: 0.0002
   weight_decay: 0.00001
+  # Separate learning rates (spec User Story 17): head_lr_mult scales the
+  # random head/attention group vs the pretrained backbone (1.0 = legacy
+  # single LR, checkpoint-compatible). Try 5-10 so the encoder is not
+  # forgotten while the head catches up.
+  head_lr_mult: 1.0
+  # Linear warmup (spec User Story 17): 0 = off (legacy). When >0, each param
+  # group ramps from base/warmup_epochs to base over the first warmup_epochs
+  # epochs before the StepLR(10, 0.5) decay continues.
+  warmup_epochs: 0
 training:
   epochs: 50
   batch_size: 8
+  # Single balancing rule: stratified 50/50 batches + dataset 1:1 balance with
+  # neutral CE weights. Use `training.sampler=random` for unstratified batches
+  # (which keep the legacy (4, 1) weight default).
+  sampler: stratified
+  # Larger effective batch (issue #6 / spec User Story 9): effective batch =
+  # batch_size * accum_steps. Default 1 = legacy per-batch stepping. Increase
+  # (e.g. 2-4) to approach the published normalization regime on small GPUs.
+  # Known limitation: accumulation averages gradients, but BatchNorm still
+  # sees per-step micro-batch stats, so BN noise is NOT that of the full
+  # effective batch (use freeze_early_bn_blocks if running stats drift).
+  accum_steps: 1
+  # Frozen early normalization (issue #6 / spec User Story 10): 0 = off
+  # (legacy, all BNs live). 1 freezes block_1 BNs (low slice), 2 adds block_2
+  # (mid), 3+ adds block_3 (high). Frozen BNs stay in eval with no grad so
+  # mixed RGB/frequency running stats don't drift. Attention BNs stay live.
+  freeze_early_bn_blocks: 0
   patience: 50
   amp: false
   log_interval: 50

@@ -4,7 +4,8 @@ import numpy as np
 import torch
 from sklearn.metrics import roc_auc_score
 
-from trainer.common import AverageMeterDict
+from evaluation.metrics import compute_fake_prob_gap, compute_tdr
+from trainer.common import AverageMeterDict, format_epoch_summary, mean_feature_norm
 
 
 def _softmax(x, axis=1):
@@ -17,6 +18,80 @@ def _compute_accuracy(output, label):
     output = _softmax(output)
     pred_idx = np.argmax(output, axis=1)
     return np.sum(pred_idx == label) / len(label)
+
+
+def _resolve_accum_steps(config):
+    training = config.get("training", {}) or {}
+    steps = training.get("accum_steps", 1)
+    if steps is None:
+        return 1
+    steps = int(steps)
+    if steps < 1:
+        raise ValueError(f"training.accum_steps must be >= 1, got {steps}")
+    return steps
+
+
+def _resolve_frozen_bn_blocks(config):
+    training = config.get("training", {}) or {}
+    n = training.get("freeze_early_bn_blocks", 0)
+    if n is None:
+        return 0
+    n = int(n)
+    if n < 0:
+        raise ValueError(f"training.freeze_early_bn_blocks must be >= 0, got {n}")
+    return n
+
+
+def _early_bn_modules(model, num_blocks):
+    """BatchNorm modules in the first `num_blocks` backbone stages.
+
+    Stages map to the Detector's dual-stream slices: 1 -> block_1
+    (conv1/bn1/conv2/bn2 + block1-3, i.e. the low-level slice), 2 adds
+    block_2 (block4-11, mid slice), 3+ adds block_3 (block12/conv3/bn3/
+    conv4/bn4, high slice). 0 returns []. Only backbone BNs (mixed
+    RGB/frequency running stats) are frozen; attention BNs stay live.
+    """
+    if num_blocks <= 0:
+        return []
+    backbone = getattr(model, "backbone", None)
+    if backbone is None:
+        return []
+    import torch.nn as nn
+
+    stage_attrs = [
+        ["conv1", "bn1", "conv2", "bn2", "block1", "block2", "block3"],
+        ["block4", "block5", "block6", "block7", "block8", "block9",
+         "block10", "block11"],
+        ["block12", "conv3", "bn3", "conv4", "bn4"],
+    ]
+    mods = []
+    for stage in stage_attrs[: max(0, min(num_blocks, len(stage_attrs)))]:
+        for attr in stage:
+            m = getattr(backbone, attr, None)
+            if m is None:
+                continue
+            for sub in m.modules():
+                if isinstance(sub, (nn.BatchNorm1d, nn.BatchNorm2d, nn.BatchNorm3d,
+                                    nn.SyncBatchNorm)):
+                    mods.append(sub)
+    # Deduplicate while preserving order.
+    seen, uniq = set(), []
+    for m in mods:
+        if id(m) not in seen:
+            seen.add(id(m))
+            uniq.append(m)
+    return uniq
+
+
+def _set_bn_frozen(bn_modules, frozen=True):
+    for bn in bn_modules:
+        if frozen:
+            bn.eval()
+            for p in bn.parameters():
+                p.requires_grad_(False)
+        else:
+            for p in bn.parameters():
+                p.requires_grad_(True)
 
 
 def _compute_auc(all_labels, all_scores):
@@ -60,9 +135,39 @@ class RFAMxCORETrainer:
             self.scaler = None
             self.amp_enabled = False
 
+        # Larger effective batch via accumulation (default 1 = legacy per-batch
+        # stepping; effective batch = batch_size * accum_steps).
+        self.accum_steps = _resolve_accum_steps(self.config)
+        # Frozen early normalization blocks (default 0 = legacy, all BNs live).
+        self.freeze_early_bn_blocks = _resolve_frozen_bn_blocks(self.config)
+        self._frozen_bns = _early_bn_modules(self.model, self.freeze_early_bn_blocks)
+        if self._frozen_bns:
+            _set_bn_frozen(self._frozen_bns, frozen=True)
+
+    @property
+    def effective_batch_size(self):
+        try:
+            bs = int(self.config.get("training", {}).get("batch_size", 0))
+        except Exception:
+            bs = 0
+        return bs * self.accum_steps if bs else self.accum_steps
+
+    def _apply_frozen_bn_eval(self):
+        # model.train() flips all BNs to train mode; pin frozen early BNs back
+        # to eval so their mixed RGB/frequency running stats don't drift.
+        for bn in self._frozen_bns:
+            bn.eval()
+
+    @staticmethod
+    def _is_doubled_batch(batch):
+        return isinstance(batch[0], (list, tuple))
+
     def _process_batch(self, batch):
         rgb, freq, label = batch
-        if isinstance(rgb, (list, tuple)):
+        doubled = self._is_doubled_batch(batch)
+        if doubled:
+            # Doubled TwoTransform batch: concatenation of two equal view
+            # halves, hence even by construction.
             rgb = torch.cat(rgb, dim=0)
             freq = torch.cat(freq, dim=0)
             label = torch.cat([label, label], dim=0)
@@ -103,6 +208,7 @@ class RFAMxCORETrainer:
 
     def train_epoch(self, epoch):
         self.model.train()
+        self._apply_frozen_bn_eval()
         meters = AverageMeterDict()
         start = time.time()
         num_batches = len(self.train_loader)
@@ -116,24 +222,33 @@ class RFAMxCORETrainer:
         print(f"Epoch {epoch+1}/{epochs_total}  |  {num_batches} batches")
         print(f"{'='*60}")
 
+        accum = max(1, int(self.accum_steps))
+        self.optimizer.zero_grad()
         for batch_idx, batch in enumerate(self.train_loader):
+            doubled = self._is_doubled_batch(batch)
             rgb, freq, label = self._process_batch(batch)
             n = label.size(0)
 
-            self.optimizer.zero_grad()
+            is_step = ((batch_idx + 1) % accum == 0) or (batch_idx + 1 == num_batches)
 
             if self.amp_enabled:
                 with torch.amp.autocast(device_type=self.device.type):
-                    model_out = self.model(rgb, freq)
+                    model_out = self.model(rgb, freq, doubled=doubled)
                     total_loss, loss_dict = self.loss_composite(model_out, label)
-                self.scaler.scale(total_loss).backward()
-                self.scaler.step(self.optimizer)
-                self.scaler.update()
+                # Scale by 1/accum so the accumulated gradient matches the
+                # large-batch mean; meters still log the unscaled loss.
+                self.scaler.scale(total_loss / accum).backward()
+                if is_step:
+                    self.scaler.step(self.optimizer)
+                    self.scaler.update()
+                    self.optimizer.zero_grad()
             else:
-                model_out = self.model(rgb, freq)
+                model_out = self.model(rgb, freq, doubled=doubled)
                 total_loss, loss_dict = self.loss_composite(model_out, label)
-                total_loss.backward()
-                self.optimizer.step()
+                (total_loss / accum).backward()
+                if is_step:
+                    self.optimizer.step()
+                    self.optimizer.zero_grad()
 
             logits = model_out["logits"].detach().cpu().numpy()
             label_np = label.detach().cpu().numpy()
@@ -147,20 +262,22 @@ class RFAMxCORETrainer:
             for name, val in loss_dict.items():
                 metrics[f"loss_{name}"] = val.item()
             metrics["acc"] = acc
+            metrics["feat_norm"] = mean_feature_norm(model_out)
             meters.update(metrics, n)
             if self.record_batch_history:
                 self.batch_history.append(metrics)
 
             self._log_step(meters, loss_dict, batch_idx, num_batches, epoch, start)
 
-        epoch_auc = _compute_auc(np.concatenate(all_labels), np.concatenate(all_scores))
+        labels_np = np.concatenate(all_labels)
+        scores_np = np.concatenate(all_scores)
+        epoch_auc = _compute_auc(labels_np, scores_np)
+        gap_metrics = compute_fake_prob_gap(scores_np, labels_np)
+        tdr_metrics = compute_tdr(scores_np, labels_np)
         elapsed = time.time() - start
-        summary = (
-            f"Epoch {epoch+1} done  |  "
-            f"loss={meters.avg('loss'):.4f}  "
-            f"acc={meters.avg('acc'):.4f}  "
-            f"auc={epoch_auc:.4f}  "
-            f"time={elapsed:.0f}s"
+        summary = format_epoch_summary(
+            "Epoch", epoch, meters.avg("loss"), meters.avg("acc"),
+            epoch_auc, gap_metrics, meters.avg("feat_norm"), elapsed,
         )
         print(summary)
 
@@ -168,8 +285,12 @@ class RFAMxCORETrainer:
             "loss": meters.avg("loss"),
             "acc": meters.avg("acc"),
             "auc": epoch_auc,
+            "feat_norm": meters.avg("feat_norm"),
             "time": elapsed,
+            **gap_metrics,
         }
+        for thr, val in tdr_metrics.items():
+            result[f"tdr_{thr}"] = val
         for name in loss_dict:
             result[f"loss_{name}"] = meters.avg(f"loss_{name}")
 
@@ -185,11 +306,12 @@ class RFAMxCORETrainer:
 
         with torch.no_grad():
             for batch in self.val_loader:
+                doubled = self._is_doubled_batch(batch)
                 rgb, freq, label = self._process_batch(batch)
                 n = label.size(0)
 
-                model_out = self.model(rgb, freq)
-                total_loss, loss_dict = self.loss_composite(model_out, label)
+                model_out = self.model(rgb, freq, doubled=doubled)
+                total_loss, loss_dict = self.loss_composite(model_out, label, training=False)
 
                 logits = model_out["logits"].detach().cpu().numpy()
                 label_np = label.detach().cpu().numpy()
@@ -201,24 +323,31 @@ class RFAMxCORETrainer:
 
                 metrics = {"loss": total_loss.item()}
                 metrics["acc"] = acc
+                metrics["feat_norm"] = mean_feature_norm(model_out)
                 meters.update(metrics, n)
 
-        epoch_auc = _compute_auc(np.concatenate(all_labels), np.concatenate(all_scores))
+        labels_np = np.concatenate(all_labels)
+        scores_np = np.concatenate(all_scores)
+        epoch_auc = _compute_auc(labels_np, scores_np)
+        gap_metrics = compute_fake_prob_gap(scores_np, labels_np)
+        tdr_metrics = compute_tdr(scores_np, labels_np)
         elapsed = time.time() - start
-        summary = (
-            f"Val {epoch+1} done  |  "
-            f"loss={meters.avg('loss'):.4f}  "
-            f"acc={meters.avg('acc'):.4f}  "
-            f"auc={epoch_auc:.4f}  "
-            f"time={elapsed:.0f}s"
+        summary = format_epoch_summary(
+            "Val", epoch, meters.avg("loss"), meters.avg("acc"),
+            epoch_auc, gap_metrics, meters.avg("feat_norm"), elapsed,
         )
         print(summary)
 
-        return {
+        result = {
             "loss": meters.avg("loss"),
             "acc": meters.avg("acc"),
             "auc": epoch_auc,
+            "feat_norm": meters.avg("feat_norm"),
+            **gap_metrics,
         }
+        for thr, val in tdr_metrics.items():
+            result[f"tdr_{thr}"] = val
+        return result
 
     def train(self, start_epoch=0, num_epochs=1):
         for epoch in range(start_epoch, num_epochs):

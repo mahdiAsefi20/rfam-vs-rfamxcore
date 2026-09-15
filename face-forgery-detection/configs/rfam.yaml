@@ -5,13 +5,21 @@ backbone:
 attention:
   name: rfam
   num_scales: 3
+  # Attention width (issue #6 / spec User Story 16): paper-faithful default
+  # preserves the channel width through the first projection (conv1 2C->C, no
+  # bottleneck). Set bottleneck_ratio > 1 only as an explicit ablation; the
+  # training entrypoint logs it whenever it != 1.
+  bottleneck_ratio: 1
 fusion:
   name: mpsm
   patch_size: 5
 loss:
   - name: ce
     weight: 1.0
-    real_weight: 4.0
+    # Single balancing rule: stratified 50/50 batches + dataset 1:1 balance
+    # already balance the classes, so classification weights stay neutral
+    # (was 4.0 before the triple-balance guard; see spec #1).
+    real_weight: 1.0
   - name: similarity_mse
     weight: 10.0
 dataset:

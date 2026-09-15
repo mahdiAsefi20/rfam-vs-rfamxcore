@@ -5,15 +5,20 @@ from models.fusion.mpsm import MPSM
 
 
 class Detector(nn.Module):
-    def __init__(self, backbone, fusion, mode="rfam_core", num_classes=2):
+    def __init__(self, backbone, fusion, mode="rfam_core", num_classes=2,
+                 attention_bottleneck_ratio=1):
         super().__init__()
         self.backbone = backbone
         self.fusion = fusion
         self.mode = mode
+        # Paper-faithful default (1) preserves attention width; >1 enables the
+        # bottleneck ablation (see _AttentionBlock). Wired from
+        # config `attention.bottleneck_ratio`.
+        self.attention_bottleneck_ratio = attention_bottleneck_ratio
 
-        self.rfam_low = _AttentionBlock(728)
-        self.rfam_mid = _AttentionBlock(728)
-        self.rfam_high = _AttentionBlock(2048)
+        self.rfam_low = _AttentionBlock(728, bottleneck_ratio=attention_bottleneck_ratio)
+        self.rfam_mid = _AttentionBlock(728, bottleneck_ratio=attention_bottleneck_ratio)
+        self.rfam_high = _AttentionBlock(2048, bottleneck_ratio=attention_bottleneck_ratio)
 
         head_in = self._compute_head_in()
         self.head = nn.Linear(head_in, num_classes)
@@ -52,18 +57,72 @@ class Detector(nn.Module):
         logits = self.head(pred_sim.view(b, -1))
         return {"logits": logits, "pred_sim": pred_sim}
 
-    def forward_rfam_core(self, rgb, freq):
+    def _level_features(self, streams):
+        """High/mid pooled features for consistency (native resolution).
+
+        Prefers ``fusion.compute_levels`` when available (ConcatFusion).
+        Returns dict with "mid"/"high" keys (each [B, D_level]) or {} when
+        unavailable -- the loss composite then falls back to the full fused
+        vector, so old fusions behave as before.
+        """
+        compute_levels = getattr(self.fusion, "compute_levels", None)
+        if callable(compute_levels):
+            try:
+                levels = compute_levels(streams)
+                if "mid" in levels and "high" in levels:
+                    return {"mid": levels["mid"], "high": levels["high"]}
+                if "high" in levels:
+                    return {"high": levels["high"]}
+            except Exception:
+                pass
+        return {}
+
+    def forward_rfam_core(self, rgb, freq, doubled=True):
         streams = self._process_dual_stream(rgb, freq)
         feat = self.fusion.compute(streams)
+        levels = self._level_features(streams)
+        feat_mid = levels.get("mid", None)
+        feat_high = levels.get("high", None)
+        if not doubled:
+            # Eval / single-view / odd batch: one logit row per input, no
+            # view-splitting. feat_v1/v2 alias the full batch so the keys stay
+            # present and the consistency loss (if evaluated) is trivially 0
+            # instead of pairing unrelated samples. High/mid aliases follow
+            # the same rule so high-only consistency is also trivially 0.
+            logits = self.head(feat)
+            out = {"logits": logits, "feat_v1": feat, "feat_v2": feat}
+            if feat_mid is not None:
+                out["feat_mid_v1"] = feat_mid
+                out["feat_mid_v2"] = feat_mid
+            if feat_high is not None:
+                out["feat_high_v1"] = feat_high
+                out["feat_high_v2"] = feat_high
+            return out
         even_size = feat.shape[0] - (feat.shape[0] % 2)
+        # Doubled train batches are even by construction (the trainer
+        # concatenates two equal view halves), so this truncation is a no-op
+        # there; it is scoped to this doubled branch only. The single path
+        # (doubled=False) above never truncates — one logit row per input.
+        assert even_size % 2 == 0
         feat = feat[:even_size]
+        if feat_mid is not None:
+            feat_mid = feat_mid[:even_size]
+        if feat_high is not None:
+            feat_high = feat_high[:even_size]
         split = even_size // 2
         logits = self.head(feat)
         feat_v1 = feat[:split]
         feat_v2 = feat[split:]
-        return {"logits": logits, "feat_v1": feat_v1, "feat_v2": feat_v2}
+        out = {"logits": logits, "feat_v1": feat_v1, "feat_v2": feat_v2}
+        if feat_mid is not None:
+            out["feat_mid_v1"] = feat_mid[:split]
+            out["feat_mid_v2"] = feat_mid[split:]
+        if feat_high is not None:
+            out["feat_high_v1"] = feat_high[:split]
+            out["feat_high_v2"] = feat_high[split:]
+        return out
 
-    def forward(self, rgb, freq):
+    def forward(self, rgb, freq, doubled=True):
         if self.mode == "rfam":
             return self.forward_rfam(rgb, freq)
-        return self.forward_rfam_core(rgb, freq)
+        return self.forward_rfam_core(rgb, freq, doubled=doubled)

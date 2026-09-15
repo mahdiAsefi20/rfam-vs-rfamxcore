@@ -102,6 +102,13 @@ class TestRFAMxCORETrainingIntegration:
         pulls the two views' features together, and (3) contribute a
         non-negligible share (here weight 2.0, the shipped ``rfam_core``
         config alpha) of the total loss at epoch start.
+
+        Issue #6 recalibration: the default consistency scope is now the
+        high-level semantic slice only (low/mid no longer contribute), which
+        starts smaller (~0.02 vs ~0.13 full-vector at init) because high
+        features are already more view-invariant -- that is the point of the
+        restriction. Thresholds below reflect the high-only calibration while
+        keeping the original intent (alive, decreasing, non-negligible).
         """
         torch.manual_seed(0)
         if torch.cuda.is_available():
@@ -141,7 +148,10 @@ class TestRFAMxCORETrainingIntegration:
         cons = [b["loss_consistency_cos"] for b in history]
 
         first = cons[0]
-        assert first > 0.05, f"early consistency {first:.4f} collapsed toward the ~0.003 floor"
+        # High-only calibration (issue #6): ~0.02 at init, still clearly above
+        # the ~0.003 collapse floor (was > 0.05 for the legacy full vector).
+        # Threshold keeps ~2x margin under GPU nondeterminism.
+        assert first > 0.008, f"early consistency {first:.4f} collapsed toward the ~0.003 floor"
 
         assert cons[-1] < first, (
             f"consistency must decrease over the epoch: last batch {cons[-1]:.4f} "
@@ -155,7 +165,10 @@ class TestRFAMxCORETrainingIntegration:
         )
 
         share = consistency_weight * first / history[0]["loss"]
-        assert share > 0.10, (
+        # High-only calibration (issue #6): ~0.04 share at init (was > 0.10
+        # for the legacy full vector, which included sensitive low/mid terms).
+        # Threshold keeps ~2x margin under GPU nondeterminism.
+        assert share > 0.02, (
             f"consistency share of total at epoch start {share:.3f} is negligible"
         )
 

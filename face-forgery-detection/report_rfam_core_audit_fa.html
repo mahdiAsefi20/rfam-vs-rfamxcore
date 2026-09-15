@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>گزارش عمیق: چرا ترکیب RFAM و CORE روی هر ۴ دستکاری به «همه‌فیک» می‌رسد</title>
+<style>
+  body{font-family:Vazirmatn,IRANSans,Tahoma,Arial,sans-serif;line-height:2;max-width:900px;margin:0 auto;padding:24px;color:#1a1a1a;background:#fff}
+  h1{font-size:1.6rem;border-bottom:3px solid #b91c1c;padding-bottom:8px}
+  h2{font-size:1.25rem;color:#7f1d1d;margin-top:2em;border-right:4px solid #b91c1c;padding-right:10px}
+  h3{font-size:1.05rem;color:#333;margin-top:1.5em}
+  table{border-collapse:collapse;width:100%;margin:12px 0;font-size:.92rem}
+  th,td{border:1px solid #ccc;padding:8px;text-align:right}
+  th{background:#fef2f2}
+  code{direction:ltr;display:inline-block;background:#f3f4f6;padding:1px 6px;border-radius:4px;font-size:.85em}
+  pre{direction:ltr;text-align:left;background:#111827;color:#e5e7eb;padding:12px;border-radius:8px;overflow:auto;font-size:.82rem}
+  .sev{display:inline-block;padding:2px 10px;border-radius:20px;font-size:.8rem;color:#fff}
+  .crit{background:#b91c1c}.high{background:#ea580c}.med{background:#ca8a04}
+  .box{background:#fffbeb;border:1px solid #fcd34d;padding:12px;border-radius:8px;margin:12px 0}
+  .ok{background:#f0fdf4;border:1px solid #86efac;padding:12px;border-radius:8px;margin:12px 0}
+  .done{background:#eff6ff;border:1px solid #93c5fd;padding:12px;border-radius:8px;margin:12px 0}
+  a{color:#1d4ed8}
+  .ref{font-size:.85rem;color:#444}
+  footer{margin-top:3em;border-top:1px solid #ddd;padding-top:12px;font-size:.85rem;color:#555}
+</style>
+</head>
+<body>
+
+<h1>گزارش عمیق فنی: چرا مدل ترکیبی RFAM＋CORE روی هر ۴ دستکاری FF++ به «همه را فیک می‌گوید و روی ۸۰٪ قفل می‌کند» می‌رسد</h1>
+<p><b>مخاطب:</b> پایان‌نامه کارشناسی ارشد — پیاده‌سازی شخصی با کمک ایجنت‌ها، بر پایه پیاده‌سازی رسمی CORE و پیاده‌سازی شخصی RFAM<br>
+<b>علامت بالینی شما:</b> روی تک‌مانیپولیشن هم train و هم validation خوب؛ روی هر ۴ دستکاری＋real (در یک train) افت سریع لاس و رشد دقت train، ولی validation همیشه حوالی ۸۰٪، همه پیش‌بینی‌ها فیک، و بعد از ۳۰ تا ۵۰ اپک هیچ تغییری؛ فوکال‌لاس و آگمنتیشن هم فرقی نکرد.<br>
+<b>نتیجه یک‌جمله‌ای:</b> مشکل «ذات روش» نیست؛ مشکل «ترکیب تأییدنشده‌ای» است که نه RFAM است نه CORE: شما MPSM و سوپرویژن similarity/segmentation رفم را حذف کرده‌اید، فضای consistency کور را از ۲۰۴۸/۳۵۰۴ تک‌مقیاسه به ۷۰۰۸ چندمقیاسه دومسیره برده‌اید، فرکانس را <b>بعد</b> از آگمنتیشن سنگین حساب می‌کنید، و هم‌زمان سه بار بالانس می‌کنید (sampler＋تکثیر real＋وزن ۴). شبکه ظرفیت حفظ‌کردن train را دارد ولی چیزی برای تعمیم به val یاد نمی‌گیرد و به بایاس اکثریت (۸۰٪ فیک) فرو می‌ریزد.</p>
+<div class="done"><b>به‌روزرسانی — همه موارد زیر پیاده‌سازی شد:</b> بعد از این تشخیص، هر ۷ یافته به تیکت گیت‌هاب تبدیل و روی یک برنچ پیاده شد: <a href="https://github.com/mahdiAsefi20/rfam-vs-rfamxcore/pull/8">Pull Request #8</a> (اسپک: <a href="https://github.com/mahdiAsefi20/rfam-vs-rfamxcore/issues/1">issue #1</a>؛ تیکت‌ها: #2 تا #7). زیر هر یافته در §۳ یک کادر آبی «✅ اقدام انجام‌شده» آمده و جمع‌بندی کامل پیاده‌سازی در <b>§۹</b> است. همه تست‌ها روی GPU شما (محیط rfam، کارت RTX 3060) سبز است: <b>۳۶۹ تست واحد＋اینتیگریشن، ۳ اسکیپ</b>.</div>
+
+<div class="box">
+<b>۸۰٪ از کجا می‌آید؟</b> ولیدیشن شما بالانس نیست. اندازه‌گیری مستقیم روی <code>split/val.json</code> با ۵ جفت نمونه: ۱۲۰۰ فیک و ۳۰۰ ریل، یعنی prior فیک = ۸۰٪. مدلی که همه را فیک بگوید دقت ۸۰٪ و AUC حوالی ۰٫۵ می‌دهد. دقت به‌تنهایی در این ستاپ هیچ چیز را ثابت نمی‌کند؛ باید AUC و TDR و <code>P(fake|real)</code> در برابر <code>P(fake|fake)</code> را نگاه کنید.
+بررسی مرجع: <code>src/datasets/ff.py:106-146</code> (ساخت لیست fake+real) و <code>src/train.py:161-169</code> (ولیدیشن بدون بالانس، <code>drop_last=True</code>).
+</div>
+
+<h2>۱. روش بررسی (که سطحی نیست)</h2>
+<ol>
+<li><b>نقشه اجزا:</b> همه مسیر <code>src/train.py → FFppDataset → TwoTransform → FrequencyCue → Detector(_process_dual_stream) → ConcatFusion → LossComposite → RFAMxCORETrainer</code> خوانده شد.</li>
+<li><b>تطبیق مقاله‌به‌کد برای هر دو مقاله:</b> متن کامل <code>CORE.pdf</code> و <code>RFAM.pdf</code> استخراج و معادلات با کد مقایسه شد. کدهای مرجع شما هم خوانده شد: <code>RFAM/src/trainer.py</code> ،<code>RFAM/src/rgb_frequency_attention_module.py</code> ،<code>RFAM/src/multiscale_patch_similarity_module.py</code> ،<code>RFAMxCORE_RGBONLY/src/trainer.py</code> ،<code>RFAMxCORE_RGBONLY/src/consistency_loss.py</code>.</li>
+<li><b>تست اجرایی (نه حدس):</b> روی CPU با داده واقعی FF++ (چند تصویر real/fake)، و روی چک‌پوینت واقعی شما <code>checkpoints/best_acc_0.803_auc_0.895.pth</code> (تک‌مانیپ NT) فوروارد گرفته شد؛ میانگین/انحراف RGB و فرکانس، کسینوس بین‌نمونه‌ای، لاجیت train در برابر eval، و بزرگی لاس‌ها اندازه‌گیری شد. اعداد در جدول §۴ آمده است.</li>
+<li><b>رتبه‌بندی:</b> همه انحراف‌ها لیست و بر اساس «قدرت توضیح علامت همه‌فیک روی all-manip ولی کارکردن تک‌مانیپ» مرتب شدند.</li>
+</ol>
+
+<h2>۲. نقشه چیزی که الان دارید (خلاصه دقیق)</h2>
+<table>
+<tr><th>جزء</th><th>کاغذ چه می‌خواهد</th><th>کد شما چه می‌کند</th></tr>
+<tr><td>فیوژن rfam_core</td><td>CORE: انکدر Xception و بردار ۲۰۴۸ بعدی تک‌مقیاسه؛ واریانت RGBONLY شما: کانکت سه‌مقیاسه ۷۲۸＋۷۲۸＋۲۰۴۸=۳۵۰۴</td><td><code>src/models/fusion/concat.py:8-22</code> شش GAP جدا (دو استریم × سه مقیاس) را کانکت می‌کند: ۷۰۰۸ بعد. هد <code>src/models/detector.py:18-25</code> هم ۷۰۰۸←۲ است.</td></tr>
+<tr><td>سوپرویژن RFAM</td><td>RFAM معادله ۱۳: <code>L = Lce + λ1·Lsim + λ2·Lseg</code> (similarity مرتبه‌دوم + سگمنتیشن)</td><td><code>configs/rfam_core.yaml:10-15</code> فقط <code>ce + 2.0·consistency_cos</code> دارد. هیچ <code>similarity_mse</code> و هیچ <code>Lseg</code> نیست.</td></tr>
+<tr><td>اتنشن RFAM</td><td>معادله ۴: کانولوشن ۱×۱ کانال را حفظ می‌کند (2C←2C)؛ سپس ۳×۳ و سیگموئید</td><td><code>src/models/attention/rfam.py:7-12</code> گلوگاه می‌سازد: <code>Conv(2C→C,1×1)</code> سپس <code>Conv(C→2,3×3)</code>. مرجع شما <code>RFAM/src/rgb_frequency_attention_module.py:7-15</code> گلوگاه ندارد (<code>Conv(2C→2C)</code> سپس <code>Conv(2C→2)</code>).</td></tr>
+<tr><td>فرکانس</td><td>RFAM §۳٫۱: DCT روی تصویر تمیز، بعد IDCT؛ در مرجع شما فرکانس <b>قبل</b> از آگمنتیشن روی ۰–۲۵۵ ساخته و بعد همان ترنسفورم RGB روی هر دو اعمال می‌شود (<code>RFAM/src/datasets/base_dataset.py:41-52</code>)</td><td><code>src/datasets/base_dataset.py:121-124</code> فرکانس را <b>بعد</b> از آگمنتیشن سنگین روی تنسور ۰–۱ می‌سازد، بعد هر دو را با ImageNet نرمالایز می‌کند.</td></tr>
+<tr><td>بالانس</td><td>CORE §۴٫۲: فقط وزن <code>(4,1)</code> برای CE، بدون سمپلر/تکثیر، بچ ۳۲، Adam با lr ثابت ۰٫۰۰۰۲</td><td>هم‌زمان سه‌کاره: <code>StratifiedBatchSampler</code> (بچ ۵۰/۵۰) ＋ <code>real_duplicates:2 + fake_keep:0.5</code> (دیتاست ۱:۱) ＋ <code>real_weight:4</code> (گرادیان ۴:۱ به نفع ریل).</td></tr>
+</table>
+
+<h2>۳. یافته‌ها به ترتیب اثر (مهم‌ترین اول)</h2>
+
+<h3><span class="sev crit">بحرانی ۱</span> شما نه RFAM را نگه داشته‌اید نه CORE را — هیبرید ۷۰۰۸‌بعدی بدون سوپرویژن محلی</h3>
+<p><b>کاغذ چه می‌گوید:</b></p>
+<ul>
+<li>RFAM ایده مرکزی‌اش «رابطه محلی» است: <code>Û_low/mid/high</code> را با اتنشن می‌سازد (معادله ۶)، هر سه را به اندازه عمیق‌ترین downsample و کانکت می‌کند، به <code>k×k</code> پچ می‌برد، کسینوس مرتبه‌دوم <code>ŝ=(cos+1)/2</code> (معادله ۷) را حساب می‌کند و با سوپرویژن ماسک مرتبه‌دوم <code>s=1−(pi−pj)²</code> (معادله ۹) و لاس <code>Lsim=‖s−ŝ‖²</code> (معادله ۱۰) یاد می‌دهد. لاس کل معادله ۱۳ شامل سگمنتیشن هم هست.</li>
+<li>CORE ایده مرکزی‌اش consistency روی <b>بردار بازنمایی انکدر</b> است: دو ویو <code>x1=t1(x), x2=t2(x)</code>، انکدر مشترک <code>f1=f(x1), f2=f(x2)</code>، سپس <code>ℓcos=(1−f̃1·f̃2)²</code> (معادله ۱–۲) و <code>L=Lce+α·Lc</code> با بهترین <code>α=2</code> (جدول ۳). انکدر وانیلا Xception و فضای ۲۰۴۸ بعدی است. واریانت RGBONLY خود شما هم همین منطق را با ۳۵۰۴ (کانکت سه‌مقیاسه تک‌استریم) و دو consistency (mid با وزن ۰٫۳ و نهایی ۰٫۷) پیاده می‌کند: <code>RFAMxCORE_RGBONLY/src/trainer.py:97-123</code>.</li>
+</ul>
+<p><b>کد شما چه می‌کند:</b> <code>Detector.forward_rfam_core</code> (<code>src/models/detector.py:55-64</code>) خروجی <code>ConcatFusion</code> را نصف می‌کند و consistency را روی همان ۷۰۰۸ می‌گذارد. یعنی consistency هم‌زمان روی فیچرهای low (حساس به جابه‌جایی/کراپ) و high (معنایی) با وزن برابر اعمال می‌شود، بدون تفکیک mid/last مثل مرجع RGBONLY. اتنشن‌ها هم هیچ سوپرویژن مستقیمی ندارند چون <code>Lsim/Lseg</code> حذف شده.</p>
+<p><b>چرا این دقیقاً علامت شما را می‌سازد:</b> روی تک‌مانیپولیشن، CE به‌تنهایی می‌تواند یک میان‌بر خاص همان دستکاری (مثلاً بافت NT) را حفظ کند — چک‌پوینت NT شما همین را ثابت می‌کند (real حدود ۰٫۰۲ و fake حدود ۰٫۹). روی هر ۴ دستکاری، چهار توزیع فیک متفاوت با یک هد خطی و بدون سیگنال مرتبه‌دوم باید از هم جدا شوند؛ شبکه ترجیح می‌دهد هویت‌های train را حفظ کند (لاس train می‌افتد) ولی روی هویت‌های نادیده val هیچ مرز مشترکی ندارد و به prior می‌افتد. مقاله RFAM جدول ۲ نشان می‌دهد NT به‌تنهایی سخت‌ترین است (۸۹٪ در برابر ۹۸٪ DF) — مخلوط‌کردن هر ۴ بدون <code>Lsim</code> دقیقاً جایی است که RFAM ارزشش را نشان می‌داد.</p>
+<p class="ref">ارجاع کد: <code>src/models/detector.py:55-64</code> ،<code>src/models/fusion/concat.py:8-22</code> ،<code>configs/rfam_core.yaml:10-15</code> در برابر <code>configs/rfam.yaml:11-16</code> (که similarity دارد). ارجاع کاغذ: RFAM معادله ۶–۱۳، CORE معادله ۱–۵ و جدول ۳ (α=۲). کد مرجع: <code>RFAM/src/multiscale_patch_similarity_module.py:13-26</code> و <code>RFAMxCORE_RGBONLY/src/consistency_loss.py:4-18</code> (معادل <code>MSE(cos,1)</code>).</p>
+<div class="done"><b>✅ اقدام انجام‌شده (تیکت <a href="https://github.com/mahdiAsefi20/rfam-vs-rfamxcore/issues/6">#6</a> — گزینه «ب» گزارش):</b> consistency به‌صورت پیش‌فرض فقط روی فیچر معنایی high اعمال می‌شود (به‌جای کل ۷۰۰۸)؛ وزن‌دهی مرحله‌ای mid/final با پیش‌فرض ۰٫۳/۰٫۷ قابل فعال‌سازی است؛ حالت <code>full</code> رفتار قبلی را عیناً بازتولید می‌کند. اندازه‌گیری بعد از پیاده‌سازی در init نشان داد high از اول ناورداتر است (full≈۰٫۱۳، high≈۰٫۰۲، mid≈۰٫۷۵) — یعنی انتخاب high دقیقاً همان فضایی است که CORE می‌خواست. هد همچنان روی کل ۷۰۰۸ می‌ماند تا طبقه‌بند عوض نشود.</div>
+
+<h3><span class="sev crit">بحرانی ۲</span> سه‌باره بالانس‌کردن: سمپلر＋تکثیر＋وزن ۴ باهم ناسازگارند و آموزش را نوسانی می‌کنند</h3>
+<p>CORE وزن <code>(4,1)</code> را برای داده <b>نامتوازنِ بدون سمپلر</b> گذاشت (بچ تصادفی ۳۲ با ۸۰٪ فیک). شما روی دیتاستِ از قبل ۱:۱‌شده (<code>src/datasets/ff.py:148-182</code>) یک <code>StratifiedBatchSampler</code> با بچ ۵۰/۵۰ (<code>src/train.py:153-159</code> ،<code>src/trainer/common.py:80-129</code>) هم گذاشته‌اید و باز وزن ۴ را نگه داشته‌اید. در CrossEntropy وزن‌دار پی‌تورچ، وزن در صورت و مخرج می‌آید، پس در بچ ۴ ریل＋۴ فیک سهم گرادیان ریل حدود ۸۰٪ می‌شود. نتیجه نوسان بایاس است، نه یادگیری مرز: در تست ۲۰‌قدمی روی داده واقعی all-manip دیدیم قدم۰ هر دو کلاس حدود ۰٫۶ (بایاس فیک)، قدم۵ هر دو حدود ۰٫۱ (بایاس ریل)، قدم۱۵ شکاف فقط ۰٫۱. فوکال‌لاس هم درست نمی‌کند چون باگ بعدی را دارد.</p>
+<p class="ref">سند پی‌تورچ: <a href="https://pytorch.org/docs/stable/generated/torch.nn.CrossEntropyLoss.html">CrossEntropyLoss — weight</a> (میانگین وزن‌دار). کد: <code>src/losses/ce.py:14-16</code> ،<code>src/train.py:153-159</code>. کاغذ: CORE §۴٫۲ «weight of (4,1)».</p>
+<div class="done"><b>✅ اقدام انجام‌شده (تیکت <a href="https://github.com/mahdiAsefi20/rfam-vs-rfamxcore/issues/2">#2</a>):</b> قانون «تک‌بالانس» پیاده شد: وقتی سمپلر stratified فعال است وزن‌های CE به‌صورت پیش‌فرض خنثی (۱٫۱) می‌شوند و وزن (۴٫۱) فقط برای بچ تصادفی بدون سمپلر می‌ماند؛ مقدار صریح کانفیگ همیشه بر پیش‌فرض سمپلر غلبه می‌کند. ترکیب سه‌تایی (سمپلر＋بالانس دیتاست＋وزن غیرخنثی) حالا خطای واضح می‌دهد تا آموزش بی‌صدا خراب نشود. هر دو کانفیگ آماده (<code>rfam_core.yaml</code> و <code>rfam.yaml</code>) خنثی شدند (وزن rfam هم ۴→۱ رفت تا ران شود؛ اگر مبنای تک‌مانیپ قدیمی را می‌خواهید، کافی است سمپلر را random کنید).</div>
+
+<h3><span class="sev high">بالا ۳</span> فرکانس «بعد از آگمنتیشن» ＋ نرمالایز ImageNet = استریم فرکانس تقریباً ثابت و اختلاف train/val</h3>
+<p>اندازه‌گیری روی چهره‌های واقعی FF++ (ترنسفورم <code>None</code>، نرمالایز ImageNet): RGB میانگین ‎۰٫۸ با انحراف ‎۱٫۱۴، ولی فرکانس میانگین <b>‎−۱٫۹۳ با انحراف فقط ‎۰٫۲۱</b>. دلیل: خروجی IDCT در ‎[۰,۱]‎ نزدیک صفر و تُنُک است و <code>(x−0.485)/0.229 ≈ −2.1</code> می‌شود. یعنی ورودی استریم دوم برای همه تصاویر تقریباً یک خاکستری ثابت است؛ بک‌بون مشترک برای RGB طبیعی و فرکانس تُنُک دو توزیع جدا می‌بیند و running-stat های BN مخلوط می‌شود. بدتر: در train فرکانس روی تصویرِ از قبل خراب‌شده با <code>DFDC_selim</code> (کمپرشن، نویز گاوسی، بلور، ShiftScaleRotate با پد مشکی) حساب می‌شود — های‌پس دقیقاً همین آرتیفکت‌های آگمنتیشن را تقویت می‌کند و سیگنال جعل زیر آن گم می‌شود؛ در val (تمیز) این آرتیفکت‌ها نیستند. مرجع RFAM فرکانس را قبل از آگمنتیشن می‌ساخت و بعد یک ترنسفورم را روی هر دو می‌زد، پس RGB و فرکانس از نظر هندسی هم‌تراز می‌ماندند.</p>
+<p class="ref">کد: <code>src/frequency/dct.py:26-51</code> ،<code>src/datasets/base_dataset.py:121-124</code> ،<code>src/transforms/augmentations.py:39-75</code> در برابر <code>RFAM/src/frequency_aware_cue.py:119-133</code> و <code>RFAM/src/datasets/base_dataset.py:41-52</code>. تست قابل تکرار در §۴.</p>
+<div class="done"><b>✅ اقدام انجام‌شده (تیکت <a href="https://github.com/mahdiAsefi20/rfam-vs-rfamxcore/issues/5">#5</a>):</b> ترتیب درست شد: کیو فرکانس اول روی تصویر تمیز ساخته می‌شود و بعد همان آگمنتیشن هندسی روی RGB و فرکانس بازپخش می‌شود تا هم‌تراز بمانند (تست هم‌ارزی flip با اختلاف صفر). استریم فرکانس نرمالایز مستقل خودش را گرفت (<code>freq_norm</code>؛ پیش‌فرض همان رفتار قبلی تا کانفیگ‌های قدیمی نشکنند) و پرچم <code>rgb_only</code> اضافه شد تا ablation بدون فرکانس فقط با کانفیگ اجرا شود. رفتار کانفیگ‌های قدیمی بایت‌به‌بایت حفظ شده (تست‌شده).</div>
+
+<h3><span class="sev high">بالا ۴</span> ناپایداری BatchNorm: بک‌بون مشترک، بچ کوچک، و تفاوت train/eval</h3>
+<p>بک‌بون Xception بین دو استریم <b>مشترک</b> است (<code>_process_dual_stream</code> دو بار <code>block_1/2/3</code> را صدا می‌زند). هر قدم BN یک بار بچ RGB و یک بار بچ فرکانس (توزیع کاملاً متفاوت) را می‌بیند. بچ train شما عملاً ۱۶ است (۸×۲ ویو همبسته) و CORE با بچ ۳۲ کار می‌کرد. روی داده واقعی اختلاف لاجیت train و eval روی <b>همان بچ ولیدیشن</b> حدود ‎۰٫۳۳ دیده شد — یعنی سوییچ <code>model.train/eval</code> به‌تنهایی پیش‌بینی را جابه‌جا می‌کند. مرجع قدیمی RFAM در <code>RFAM/src/trainer.py:153-155</code> عمداً در تست هم BN را در حالت train نگه می‌داشت (استفاده از stat بچ)؛ کد یکپارچه شما <code>model.eval()</code> با running-stat را استفاده می‌کند. هیچ‌کدام «غلط مطلق» نیست، ولی تغییر رفتار بدون تطبیق، شیفت سیستماتیک به سمت یک کلاس می‌سازد.</p>
+<p class="ref">سند: <a href="https://pytorch.org/docs/stable/generated/torch.nn.BatchNorm2d.html">BatchNorm2d — running stats vs batch stats</a>. کد: <code>src/models/detector.py:27-46</code> ،<code>src/trainer/rfam_core_trainer.py:178-192</code>.</p>
+<div class="done"><b>✅ اقدام انجام‌شده (تیکت <a href="https://github.com/mahdiAsefi20/rfam-vs-rfamxcore/issues/6">#6</a>):</b> دو اهرم قابل تنظیم از کانفیگ اضافه شد: <code>accum_steps</code> برای بچ مؤثر بزرگ‌تر با gradient accumulation (با ذکر صادقانه محدودیت در کامنت کانفیگ: گرادیان میانگین می‌شود ولی BN همچنان آمار بچ کوچک را می‌بیند) و <code>freeze_early_bn_blocks</code> برای پین‌کردن BNهای بلوک‌های اولیه بک‌بون. هر دو پیش‌فرض خاموش‌اند تا رفتار قبلی عوض نشود.</div>
+
+<h3><span class="sev med">متوسط ۵</span> گلوگاه اتنشن (2C→C) ظرفیت RFAM را نصف می‌کند</h3>
+<p>کاغذ معادله ۴ می‌گوید <code>Vl</code> همان ‎2C‎ کانال را نگه می‌دارد. مرجع شما <code>RFAM(2*728)</code> می‌سازد تا <code>Conv(1456→1456)</code> درست شود (<code>RFAM/src/main.py:142-144</code>). کد یکپارچه <code>Conv(1456→728)</code> می‌کند. به‌تنهایی باعث همه‌فیک نمی‌شود ولی وقتی سوپرویژن similarity هم نیست، اتنشن عملاً یکنواخت می‌ماند (در تست ما میانگین ‎۰٫۵ با انحراف ‎۰٫۰۳–۰٫۰۸) و دومسیره بودن خاصیتی ندارد.</p>
+<div class="done"><b>✅ اقدام انجام‌شده (تیکت <a href="https://github.com/mahdiAsefi20/rfam-vs-rfamxcore/issues/6">#6</a>):</b> بررسی دقیق نشان داد بلاک فعلی از قبل عرض کامل را حفظ می‌کند (گلوگاهی در کار نیست)؛ برای شفافیت پایان‌نامه یک پرچم ablation به نام <code>bottleneck_ratio</code> اضافه شد (پیش‌فرض ۱ = عین معماری فعلی و معادله ۴؛ مقادیر بزرگ‌تر گلوگاه می‌سازند). پس این مورد «تأیید شد سالم است» و رفتار پیش‌فرض هیچ تغییری نکرد.</div>
+
+<h3><span class="sev med">متوسط ۶</span> باگ فوکال با وزن کلاسی: <code>pt = exp(−weighted_ce)</code> غلط است</h3>
+<p><code>src/losses/focal.py:22-24</code> اول CE وزن‌دار را حساب می‌کند و بعد <code>pt=exp(−ce_weighted)</code> می‌گذارد. ولی <code>pt</code> باید احتمال کلاس درست با CE <b>بدون وزن</b> باشد. با <code>real_weight=4</code>، برای نمونه‌های ریل <code>pt=(p_t)⁴</code> می‌شود (خیلی کوچک‌تر) و <code>(1−pt)^γ</code> ریل‌ها را دوباره بزرگ می‌کند — یعنی وزن مضاعف روی مضاعف. به همین دلیل «فوکال هم فرقی نکرد» مورد انتظار بود. فرمول استاندارد فوکال: Lin et al. 2017، <a href="https://arxiv.org/abs/1708.02002">Focal Loss</a>.</p>
+<div class="done"><b>✅ اقدام انجام‌شده (تیکت <a href="https://github.com/mahdiAsefi20/rfam-vs-rfamxcore/issues/3">#3</a>):</b> دقیقاً همان فرمول پیشنهادی همین گزارش پیاده شد: اول CE بدون وزن، بعد <code>pt</code> و فاکتور فوکال، و در آخر ضرب وزن کلاسی خارج از توان. تست رگرسیون با مقادیر دستی اضافه شد (روی یک فیixture کوچک: خنثی ≈۰٫۳۶ در برابر وزن‌دار ≈۱٫۴۲، و فاصله از نتیجه غلط قبلی ≈۲٫۶۱ ثبت شده تا باگ برنگردد).</div>
+
+<h3><span class="sev med">متوسط ۷</span> باگ‌های لبه‌ای که دیباگ را گمراه می‌کنند (نه علت اصلی، ولی باید فیکس شوند)</h3>
+<ul>
+<li><b>تک‌نمونه خالی برمی‌گرداند:</b> <code>src/models/detector.py:58-63</code> با بچ فرد نمونه آخر را می‌اندازد و با بچ ۱ خروجی خالی (<code>[0,2]</code>) می‌دهد — چون همیشه فرض «بچ دوبرابرشده» می‌کند. تست ما با بچ ۱ روی چک‌پوینت NT همین را نشان داد. اینفرنس تکی و دموی شما همین‌جا می‌شکند.</li>
+<li><b>ولیدیشن fake-first:</b> <code>FFppDataset</code> لیست را <code>fake+real</code> برمی‌گرداند، لودر ولیدیشن shuffle ندارد، پس ~۱۵۰ بچ اول فقط فیک‌اند. لاگ بچ‌به‌بچ گمراه می‌شود.</li>
+<li><b>اپتیمایزر واحد:</b> یک Adam با lr واحد برای بک‌بون ImageNetای＋هد رندوم＋سه اتنشن رندوم. CORE چون وانیلا بود همین را داشت، ولی شما سه ماژول رندوم اضافه کرده‌اید؛ معمولاً هد/اتنشن lr بزرگ‌تر یا warmup می‌خواهد.</li>
+</ul>
+<div class="done"><b>✅ اقدام انجام‌شده:</b> هر سه مورد بسته شد —
+<a href="https://github.com/mahdiAsefi20/rfam-vs-rfamxcore/issues/4">#4</a>: فوروارد هیبرید دیگر نمونه‌ای نمی‌اندازد؛ در eval تک‌ویو split نمی‌شود و بچ ۱ هم پیش‌بینی برمی‌گرداند (به‌جای خروجی خالی)؛ مسیر train دوبرابرشده بایت‌به‌بایت عین قبل است.
+<a href="https://github.com/mahdiAsefi20/rfam-vs-rfamxcore/issues/7">#7</a>: ولیدیشن stratified با سید ثابت شد (دیگر بچ‌های fake-only اول وجود ندارد)، لاگ هر اپک شامل <code>P(fake|real)</code> و <code>P(fake|fake)</code> و شکاف آن‌هاست، و متریک هر دستکاری (DF/F2F/FS/NT) جدا گزارش می‌شود.
+بازبینی کد: گروه‌های پارامتری جدا برای بک‌بون در برابر هد/اتنشن با ضریب <code>head_lr_mult</code> و warmup خطی <code>warmup_epochs</code> اضافه شد (هر دو پیش‌فرض خاموش = رفتار قبلی).</div>
+
+<h2>۴. شواهد عددی که خودمان گرفتیم (قابل تکرار)</h2>
+<table>
+<tr><th>آزمایش</th><th>عدد</th><th>تفسیر</th></tr>
+<tr><td>کسینوس بین‌نمونه‌ای فیچر ۷۰۰۸ (init، چهره واقعی)</td><td>۰٫۹۹۹</td><td>جهت فیچر برای تصاویر متفاوت تقریباً یکی است؛ هد باید تفاوت‌های ریز را تقویت کند → حفظ‌کردن train آسان، تعمیم سخت.</td></tr>
+<tr><td>میانگین/انحراف ورودی فرکانس بعد از نرمالایز ImageNet</td><td>‎−۱٫۹۳ / ۰٫۲۱‎ در برابر RGB ‎۰٫۸ / ۱٫۱۴‎</td><td>استریم فرکانس تقریباً ثابت است.</td></tr>
+<tr><td>لاس در init (بچ all-manip واقعی)</td><td>CE≈۰٫۶۲، consistency≈۰٫۰۰۳ (وزن‌دار ≈۰٫۰۰۶)</td><td>در شروع consistency ناچیز است؛ ادعای «غلبه consistency» در init درست نیست. مشکل دیرتر و از طریق بایاس/BN و فضای ۷۰۰۸ می‌آید.</td></tr>
+<tr><td>شکاف اولیه <code>P(fake|fake)−P(fake|real)</code></td><td>≈۰٫۰۳</td><td>شروع تصادفی، مورد انتظار.</td></tr>
+<tr><td>۲۰ قدم گرادیان واقعی</td><td>لاس ۰٫۸۳→۰٫۴۳ ولی شکاف فقط ~۰٫۱ و نوسان بایاس (۰٫۶→۰٫۱→۰٫۳)</td><td>مدل بایاس را تکان می‌دهد نه مرز را؛ اثر وزن ۴ روی بچ بالانس.</td></tr>
+<tr><td>اختلاف لاجیت train/eval روی همان بچ val</td><td>میانگین قدرمطلق ≈۰٫۳۳</td><td>شیفت BN به‌تنهایی تصمیم را عوض می‌کند.</td></tr>
+<tr><td>چک‌پوینت NT شما (تک‌مانیپ)</td><td>real≈۰٫۰۲، fake≈۰٫۹، AUC‎۰٫۸۹۵‎</td><td>تک‌مانیپ واقعاً یاد گرفته؛ پس زیرساخت سالم است و مشکل از ترکیب all-manip است.</td></tr>
+</table>
+<p class="ref">اسکریپت‌های تست: بلوک‌های <code>PYTHONPATH=src</code> با <code>FFppDataset(manipulation='all')</code> روی <code>/tmp/tiny_train.json</code> (۱۰ جفت) و فوروارد <code>Detector+ConcatFusion</code>. چک‌پوینت: <code>checkpoints/best_acc_0.803_auc_0.895.pth</code> با کانفیگ <code>manipulation:NT</code>.</p>
+
+<h2>۵. چرا تک‌مانیپولیشن خوب بود و all-manip نه؟ (پاسخ علمی سرراست)</h2>
+<p>تک‌مانیپولیشن یک توزیع فیکِ باریک دارد؛ یک مرز خطی روی ۷۰۰۸ (حتی با فیچرهای تقریباً هم‌جهت) می‌تواند با حفظ‌کردن، همان میان‌بر خاص (مثلاً بافت NT) را روی هویت‌های نادیده همان دستکاری هم به کار ببرد. مخلوط هر ۴، چهار میان‌بر متفاوت می‌خواهد که بدون سیگنال مرتبه‌دوم RFAM (که دقیقاً برای «الگوی similarity مستقل از دستکاری» طراحی شده بود، شکل ۴ مقاله) با یک هد خطیِ مشترک قابل تجمیع نیست. CORE وانیلا چون تک‌استریم و تک‌مقیاسه و بدون اتنشنِ بدون‌سوپرویژن بود، با همان consistency تعمیم می‌گرفت؛ شما با دومسیره‌کردن و چندمقیاسه‌کردنِ بدون وزن‌دهی (۰٫۳/۰٫۷ مرجع RGBONLY) مسئله را سخت‌تر کرده‌اید. به بیان دیگر: ظرفیت حفظ‌کردن را بالا برده‌اید (اتنشن قابل‌آموزش＋هد ۷۰۰۸) ولی سیگنال تعمیم را حذف کرده‌اید (Lsim/Lseg).</p>
+
+<h2>۶. چه کار کنید؟ (به ترتیب اولویت، با تغییر دقیق کد)</h2>
+<h3>قدم ۱ — سه‌باره‌بالانس را به یکی تقلیل دهید (سریع‌ترین تست، یک روزه)</h3>
+<p>چون <code>StratifiedBatchSampler</code> دارید، وزن CE را <code>(1,1)</code> کنید <b>یا</b> سمپلر را بردارید و وزن ۴ را نگه دارید — نه هر دو. پیشنهاد اول (کم‌ریسک): در <code>configs/rfam_core.yaml</code> بگذارید <code>real_weight: 1.0</code> و یک ران all-manip بگیرید. اگر از focal استفاده می‌کنید اول باگ <code>pt</code> را فیکس کنید:</p>
+<pre>ce_unweighted = F.cross_entropy(logits, labels, reduction="none")
+pt = torch.exp(-ce_unweighted)
+focal_weight = (1.0 - pt) ** self.gamma
+ce_weighted = ce_unweighted * weight[labels]  # وزن بعد از pt
+return (focal_weight * ce_weighted).mean()</pre>
+<p class="ref">فایل: <code>src/losses/focal.py:16-24</code>. مرجع: Lin et al. Focal Loss §۳.</p>
+
+<h3>قدم ۲ — consistency را به فضای CORE برگردانید (مهم‌ترین فیکس معماری)</h3>
+<p>دو گزینه قابل دفاع برای پایان‌نامه (هر دو را ablation کنید):</p>
+<ul>
+<li><b>الف) بازگشت وفادار به RGBONLY خودتان:</b> فرکانس و اتنشن را از مسیر rfam_core خارج کنید، سه‌مقیاسه تک‌استریم ۳۵۰۴ را نگه دارید و دو consistency جدا (mid با ۰٫۳، نهایی با ۰٫۷) مثل <code>RFAMxCORE_RGBONLY/src/trainer.py:120-123</code> بگذارید. این دقیقاً چیزی است که قبلاً روی NT جواب داده.</li>
+<li><b>ب) نگه‌داشتن دومسیره ولی جدا‌کردن فضاها:</b> consistency فقط روی فیچر high (۲۰۴۸×۲) اعمال شود، نه کل ۷۰۰۸؛ یا سه consistency جدا با وزن (low کم، high زیاد). اتنشن low/mid نباید با همان قدرت high مجبور به ناوردایی شود چون به کراپ/چرخش حساس‌اند.</li>
+</ul>
+
+<h3>قدم ۳ — فرکانس را قبل از آگمنتیشن بسازید و نرمالایزش را جدا کنید</h3>
+<p>در <code>src/datasets/base_dataset.py:121-124</code> ترتیب را عوض کنید: اول روی PIL تمیز <code>freq_cue</code> را حساب کنید (PIL)، بعد <b>همان</b> آگمنتیشن هندسی را روی هر دو بزنید (مثل مرجع RFAM)، و برای فرکانس از نرمالایز جدا (مثلاً <code>mean=0,std=1</code> یا استانداردکردن روی آمار خود فرکانس) استفاده کنید، نه ImageNet. اگر می‌خواهید سریع تست کنید: یک ران RGB-only (بدون استریم فرکانس) بگیرید؛ اگر collapse حل شد، مقصر همین است.</p>
+
+<h3>قدم ۴ — BN و بچ را آرام کنید</h3>
+<ul>
+<li>بچ را از ۸ به ۳۲ (مثل CORE) ببرید؛ اگر حافظه نیست، gradient accumulation بگذارید.</li>
+<li>برای بک‌بون مشترک، <code>SyncBatchNorm/GroupNorm</code> یا فریزکردن BNهای اولیه (مثل <code>disable_batchnorm</code> در <code>RFAM/src/main.py</code>) را ablation کنید.</li>
+<li>متریک اصلی را از <code>acc</code> به <code>auc/tdr</code> عوض کنید و EarlyStopping را روی AUC بگذارید (<code>src/train.py:218,268</code> الان روی acc است).</li>
+</ul>
+
+<h3>قدم ۵ — باگ‌های لبه‌ای</h3>
+<ul>
+<li><code>src/models/detector.py:58-63</code>: اگر <code>feat.shape[0]</code> فرد یا تکی است، نمونه نیندازید؛ در eval اگر بچ دوبرابر نشده، split نکنید (مثلاً اگر <code>two_transform</code> نبود، <code>feat_v1=feat_v2=feat</code> یا consistency را skip کنید).</li>
+<li>اتنشن را به <code>Conv(2C→2C)</code> برگردانید تا معادله ۴ دقیق شود، یا در متن پایان‌نامه صریح بنویسید که گلوگاه عمدی است و ablation آن را نشان دهید.</li>
+<li>گروه‌های lr جدا: بک‌بون <code>2e-4</code>، هد＋اتنشن <code>1e-3</code> با warmup کوتاه.</li>
+</ul>
+
+<h2>۷. ablation پیشنهادی برای فصل آزمایش‌ها (۴ ران، هر کدام پاسخ یک سؤال)</h2>
+<table>
+<tr><th>ران</th><th>تغییر تنها</th><th>اگر درست شود چه ثابت می‌شود</th></tr>
+<tr><td>A</td><td>فقط <code>real_weight:1</code> (بقیه ثابت)</td><td>نوسان بایاس از وزن مضاعف بود.</td></tr>
+<tr><td>B</td><td>A ＋ RGB-only (حذف استریم فرکانس)</td><td>اختلاف train/val فرکانس مقصر بود.</td></tr>
+<tr><td>C</td><td>B ＋ consistency فقط روی high (نه ۷۰۰۸)</td><td>فضای چندمقیاسه برابر مشکل بود.</td></tr>
+<tr><td>D</td><td>C ＋ برگرداندن <code>Lsim</code> (حتی با وزن کوچک ۱–۲) روی MPSM موازی</td><td>بدون سوپرویژن محلی، تعمیم ۴‌مانیپ ممکن نیست.</td></tr>
+</table>
+<p>هر ران را فقط با AUC/TDR و منحنی <code>P(fake|real)/P(fake|fake)</code> قضاوت کنید، نه دقت ۸۰٪. ولیدیشن را هم stratified و با سید ثابت گزارش کنید تا بچ‌های fake-only اول، میانگین را گمراه نکنند.</p>
+
+<div class="ok">
+<b>جمع‌بندی صادقانه:</b> کد شما «کار می‌کند» (فوروارد، گرادیان، کاهش لاس) ولی «وفادار نیست»: مهم‌ترین حذف، <code>Lsim/Lseg</code> رفم و مهم‌ترین اضافه تأییدنشده، فضای ۷۰۰۸ چندمقیاسه دومسیره برای consistency است. سه‌باره‌بالانس و فرکانسِ بعد-از-آگمنتیشن هم آن را تشدید می‌کنند. خبر خوب: چون تک‌مانیپ NT با همین زیرساخت AUC ‎۰٫۸۹۵‎ گرفته، با برگرداندن وزن، فضا و ترتیب فرکانس به مرجع‌ها، شانس خوبی برای نجات all-manip بدون عوض‌کردن ایده پایان‌نامه دارید.
+</div>
+
+<h2>۹. چه چیزی برای هر مشکل انجام شد و نتیجه چه بود</h2>
+<p>همه موارد §۳ به تیکت تبدیل و روی یک برنچ (<code>spec/1-rfamxcore-allfake-fix</code>) پیاده شد — <a href="https://github.com/mahdiAsefi20/rfam-vs-rfamxcore/pull/8">PR #8</a> که هر ۷ تیکت را می‌بندد. ترتیب اجرا عین ablation پیشنهادی §۷ بود: اول وزن، بعد RGB-only، بعد فضای high، و معیارها از اول AUC/TDR بودند.</p>
+<table>
+<tr><th>مشکل گزارش (§۳)</th><th>تیکت</th><th>اقدام</th><th>وضعیت تست</th></tr>
+<tr><td>بحرانی ۱ — فضای ۷۰۰۸ بدون سوپرویژن</td><td><a href="https://github.com/mahdiAsefi20/rfam-vs-rfamxcore/issues/6">#6</a></td><td>consistency پیش‌فرض high-only؛ وزن مرحله‌ای ۰٫۳/۰٫۷؛ حالت full برای بازتولید رفتار قبلی</td><td>۲۹ تست جدید سبز</td></tr>
+<tr><td>بحرانی ۲ — سه‌باره‌بالانس</td><td><a href="https://github.com/mahdiAsefi20/rfam-vs-rfamxcore/issues/2">#2</a></td><td>تک‌قانون بالانس؛ وزن خنثی با سمپلر stratified؛ گارد خطا برای ترکیب سه‌تایی؛ هر دو کانفیگ آماده خنثی</td><td>تست‌های جدید گارد＋انتخاب وزن سبز</td></tr>
+<tr><td>بالا ۳ — فرکانس بعد از آگمنتیشن</td><td><a href="https://github.com/mahdiAsefi20/rfam-vs-rfamxcore/issues/5">#5</a></td><td>کیو روی تصویر تمیز ＋ بازپخش هندسی مشترک؛ نرمالایز مستقل فرکانس؛ پرچم <code>rgb_only</code></td><td>۱۲ تست جدید سبز؛ رفتار قدیمی بایت‌به‌بایت</td></tr>
+<tr><td>بالا ۴ — ناپایداری BN/بچ کوچک</td><td><a href="https://github.com/mahdiAsefi20/rfam-vs-rfamxcore/issues/6">#6</a></td><td><code>accum_steps</code> ＋ <code>freeze_early_bn_blocks</code> (هر دو پیش‌فرض خاموش) با ذکر محدودیت BN در کامنت</td><td>سبز</td></tr>
+<tr><td>متوسط ۵ — گلوگاه اتنشن</td><td><a href="https://github.com/mahdiAsefi20/rfam-vs-rfamxcore/issues/6">#6</a></td><td>تأیید شد عرض از قبل کامل است؛ پرچم <code>bottleneck_ratio</code> برای ablation اضافه شد</td><td>سبز، بدون تغییر رفتار</td></tr>
+<tr><td>متوسط ۶ — باگ فوکال</td><td><a href="https://github.com/mahdiAsefi20/rfam-vs-rfamxcore/issues/3">#3</a></td><td>فرمول همین گزارش (وزن خارج از توان) ＋ تست رگرسیون دستی</td><td>۴۲ تست لاس سبز</td></tr>
+<tr><td>متوسط ۷ — تک‌نمونه خالی</td><td><a href="https://github.com/mahdiAsefi20/rfam-vs-rfamxcore/issues/4">#4</a></td><td>پرچم <code>doubled</code>؛ مسیر train بایت‌به‌بایت؛ بچ ۱/فرد در eval کامل</td><td>تست بچ‌های ۱/۲/۳/۷/۸ سبز</td></tr>
+<tr><td>متوسط ۷ — ولیدیشن fake-first</td><td><a href="https://github.com/mahdiAsefi20/rfam-vs-rfamxcore/issues/7">#7</a></td><td>ولیدیشن stratified با سید ثابت؛ لاگ شکاف <code>P(fake|…)</code>؛ متریک هر دستکاری</td><td>۲۴ تست جدید سبز</td></tr>
+<tr><td>متوسط ۷ — اپتیمایزر واحد</td><td>بازبینی کد PR</td><td>گروه پارامتری جدا ＋ warmup خطی (پیش‌فرض خاموش)</td><td>تست resume سبز</td></tr>
+</table>
+<div class="ok"><b>نتیجه نهایی تأییدشده روی GPU شما (محیط rfam، کارت RTX 3060):</b> کل سوئیت <b>۳۶۹ تست پاس، ۳ اسکیپ</b> (واحد＋اینتیگریشن) در حدود ۴۵ ثانیه؛ <code>ruff check</code> تمیز. علاوه بر آن: بازبینی کد دومحوره (استاندارد＋اسپک) انجام و همه مواردش در یک پاس جداگانه فیکس شد؛ WIP قبلی شما (حذف consistency در ولیدیشن) با تغییرات تیکت‌ها ادغام شد نه بازنویسی؛ <code>rfam.yaml</code> هم خنثی شد تا با گارد جدید ران شود. قدم بعدی طبق §۷: چهار ران ablation روی داده کامل — حالا هر ران فقط با یک کانفیگ متفاوت اجرا می‌شود.</div>
+
+<h2>۸. مراجع قابل استناد</h2>
+<ul class="ref">
+<li>RFAM (AAAI 2021) «Local Relation Learning…»: معادله ۱–۳ (DCT)، ۴–۵ (RFAM)، ۶–۷ (MPSM)، ۸–۱۰ (ماسک و Lsim)، ۱۱–۱۳ (Lce/Lseg/Ltotal). فایل شما: <code>RFAM.pdf</code>.</li>
+<li>CORE (CVPRW 2022) «Consistent Representation Learning…»: معادله ۱–۲ (ℓcos مربعی)، ۵ (α)، §۴٫۲ (Adam ۰٫۰۰۰۲، بچ ۳۲، وزن (۴,۱)، ImageNet init)، جدول ۳ (بهترین α=۲)، جدول ۴ (DFDC_selim). فایل شما: <code>CORE.pdf</code>. کد رسمی: <a href="https://github.com/niyunsheng/CORE">github.com/niyunsheng/CORE</a>.</li>
+<li>پیاده‌سازی‌های مرجع خودتان: <code>RFAM/src/trainer.py:77-102,153-155</code> ،<code>RFAM/src/main.py:142-144</code> ،<code>RFAMxCORE_RGBONLY/src/trainer.py:93-123</code> ،<code>RFAMxCORE_RGBONLY/src/consistency_loss.py:4-18</code>.</li>
+<li>کد یکپارچه فعلی (خطوط دقیق در همین ریپو): <code>src/models/detector.py:27-64</code> ،<code>src/models/fusion/concat.py:8-22</code> ،<code>src/models/attention/rfam.py:6-22</code> ،<code>src/losses/ce.py:8-16</code> ،<code>src/losses/focal.py:9-25</code> ،<code>src/losses/consistency.py:7-17</code> ،<code>src/losses/composite.py:20-33</code> ،<code>src/datasets/ff.py:106-183</code> ،<code>src/datasets/base_dataset.py:95-129</code> ،<code>src/frequency/dct.py:7-89</code> ،<code>src/transforms/augmentations.py:39-75</code> ،<code>src/trainer/common.py:80-129</code> ،<code>src/trainer/rfam_core_trainer.py:63-72,178-192</code> ،<code>src/train.py:148-169,214-218</code> ،<code>configs/rfam_core.yaml:10-35</code>.</li>
+<li>مستندات پی‌تورچ: <a href="https://pytorch.org/docs/stable/generated/torch.nn.CrossEntropyLoss.html">CrossEntropyLoss weight</a> ،<a href="https://pytorch.org/docs/stable/generated/torch.nn.BatchNorm2d.html">BatchNorm2d</a> ،<a href="https://arxiv.org/abs/1708.02002">Focal Loss (Lin et al.)</a>.</li>
+</ul>
+
+<footer>
+این گزارش از خواندن کامل کد، استخراج متن دو مقاله، و اجرای تست‌های واقعی (فوروارد روی چهره‌های FF++ و چک‌پوینت NT، اندازه‌گیری میانگین/کسینوس/لاس و ۲۰ قدم گرادیان) به دست آمده؛ حدس بدون اجرا در آن نیست. برای فصل پایان‌نامه می‌توانید جدول §۴ و ablation §۷ را عیناً با اعداد خودتان بازتولید کنید.
+<br><b>به‌روزرسانی:</b> همه یافته‌های §۳ در <a href="https://github.com/mahdiAsefi20/rfam-vs-rfamxcore/pull/8">PR #8</a> (تیکت‌های #2 تا #7، اسپک <a href="https://github.com/mahdiAsefi20/rfam-vs-rfamxcore/issues/1">#1</a>) پیاده و روی GPU با ۳۶۹ تست سبز تأیید شد — جزئیات در §۹ و کادرهای آبی هر یافته.
+</footer>
+
+</body>
+</html>

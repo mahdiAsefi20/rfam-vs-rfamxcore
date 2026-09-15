@@ -1,0 +1,245 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1010" viewBox="0 0 1800 1010" font-family="DejaVu Sans, Arial, Helvetica, sans-serif">
+<defs>
+<marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#333"/>
+</marker>
+<marker id="arrB" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#0ea5e9"/>
+</marker>
+<marker id="arrD" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#6b7280"/>
+</marker>
+</defs>
+<rect x="0" y="0" width="1800" height="1010" fill="#ffffff"/>
+<text x="20" y="42" font-size="24" font-weight="bold" fill="#111">RFAMxCORE — dual-stream RGB–frequency detector with cross-view consistency</text>
+<text x="20" y="68" font-size="14" fill="#555">As trained: rfam_core config + focal loss (gamma=2.0, neutral weights) + high-only consistency (x2.0). Two augmented views in training; single view in validation.</text>
+
+<!-- ============ LEFT: input / augmentation / frequency ============ -->
+<rect x="20" y="300" width="140" height="120" rx="10" fill="#f8fafc" stroke="#333" stroke-width="2"/>
+<text x="90" y="348" font-size="15" font-weight="bold" text-anchor="middle">Input face crop</text>
+<text x="90" y="370" font-size="14" text-anchor="middle">x</text>
+<text x="90" y="394" font-size="13" text-anchor="middle" fill="#555">299×299×3</text>
+
+<line x1="160" y1="360" x2="196" y2="360" stroke="#333" stroke-width="2" marker-end="url(#arr)"/>
+<rect x="198" y="300" width="150" height="120" rx="10" fill="#fefce8" stroke="#333" stroke-width="2"/>
+<text x="273" y="336" font-size="15" font-weight="bold" text-anchor="middle">TwoTransform</text>
+<text x="273" y="360" font-size="13" text-anchor="middle">t₁, t₂ ∼ DFDC_selim</text>
+<text x="273" y="382" font-size="12" text-anchor="middle" fill="#555">train: 2 views</text>
+<text x="273" y="402" font-size="12" text-anchor="middle" fill="#555">val: 1 view</text>
+
+<rect x="368" y="160" width="112" height="76" rx="8" fill="#eff6ff" stroke="#3b82f6" stroke-width="2"/>
+<text x="424" y="190" font-size="14" font-weight="bold" text-anchor="middle">x₁ = t₁(x)</text>
+<text x="424" y="212" font-size="12" text-anchor="middle" fill="#555">view 1</text>
+<rect x="368" y="484" width="112" height="76" rx="8" fill="#eff6ff" stroke="#3b82f6" stroke-width="2"/>
+<text x="424" y="514" font-size="14" font-weight="bold" text-anchor="middle">x₂ = t₂(x)</text>
+<text x="424" y="536" font-size="12" text-anchor="middle" fill="#555">view 2</text>
+<line x1="348" y1="330" x2="400" y2="200" stroke="#333" stroke-width="2" marker-end="url(#arr)"/>
+<line x1="348" y1="390" x2="400" y2="520" stroke="#333" stroke-width="2" marker-end="url(#arr)"/>
+
+<rect x="368" y="312" width="112" height="104" rx="8" fill="#faf5ff" stroke="#a855f7" stroke-width="2" stroke-dasharray="7 4"/>
+<text x="424" y="336" font-size="14" font-weight="bold" text-anchor="middle">Freq cue</text>
+<text x="424" y="356" font-size="11" text-anchor="middle">DCT → HP α=0.33</text>
+<text x="424" y="373" font-size="11" text-anchor="middle">→ IDCT, on clean x</text>
+<text x="424" y="390" font-size="11" text-anchor="middle">joint geom. replay</text>
+<text x="424" y="407" font-size="11" text-anchor="middle" fill="#555">own norm · rgb_only flag</text>
+<line x1="424" y1="312" x2="520" y2="258" stroke="#a855f7" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<line x1="424" y1="416" x2="520" y2="502" stroke="#a855f7" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<line x1="90" y1="420" x2="366" y2="420" stroke="#a855f7" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#arrD)"/>
+<text x="195" y="436" font-size="11" text-anchor="middle" fill="#6b7280">clean x</text>
+
+<!-- ============ LANE 1 ============ -->
+<text x="500" y="138" font-size="13" font-weight="bold" fill="#333">view 1 — RGB stream (ImageNet norm)</text>
+<rect x="500" y="150" width="120" height="60" rx="8" fill="#dbeafe" stroke="#3b82f6" stroke-width="2"/>
+<text x="560" y="175" font-size="13" font-weight="bold" text-anchor="middle">block_1</text>
+<text x="560" y="196" font-size="12" text-anchor="middle">19×19×728</text>
+<text x="770" y="138" font-size="13" font-weight="bold" fill="#333">U₁ RGB features per stage</text>
+<rect x="500" y="226" width="120" height="60" rx="8" fill="#f3e8ff" stroke="#a855f7" stroke-width="2"/>
+<text x="560" y="251" font-size="13" font-weight="bold" text-anchor="middle">block_1</text>
+<text x="560" y="272" font-size="12" text-anchor="middle">19×19×728</text>
+<text x="500" y="300" font-size="12" fill="#6b7280">view 1 — freq stream (own norm)</text>
+
+<rect x="635" y="150" width="105" height="136" rx="8" fill="#fffbeb" stroke="#f59e0b" stroke-width="2"/>
+<text x="687" y="200" font-size="13" font-weight="bold" text-anchor="middle">RFAM</text>
+<text x="687" y="220" font-size="13" font-weight="bold" text-anchor="middle">low</text>
+<text x="687" y="240" font-size="11" text-anchor="middle">1×1→BN→ReLU</text>
+<text x="687" y="256" font-size="11" text-anchor="middle">3×3→σ ⇒ A₁,A₂</text>
+
+<rect x="755" y="150" width="120" height="60" rx="8" fill="#dbeafe" stroke="#3b82f6" stroke-width="2"/>
+<text x="815" y="175" font-size="13" font-weight="bold" text-anchor="middle">block_2</text>
+<text x="815" y="196" font-size="12" text-anchor="middle">19×19×728</text>
+<rect x="755" y="226" width="120" height="60" rx="8" fill="#f3e8ff" stroke="#a855f7" stroke-width="2"/>
+<text x="815" y="251" font-size="13" font-weight="bold" text-anchor="middle">block_2</text>
+<text x="815" y="272" font-size="12" text-anchor="middle">19×19×728</text>
+
+<rect x="890" y="150" width="105" height="136" rx="8" fill="#fffbeb" stroke="#f59e0b" stroke-width="2"/>
+<text x="942" y="200" font-size="13" font-weight="bold" text-anchor="middle">RFAM</text>
+<text x="942" y="220" font-size="13" font-weight="bold" text-anchor="middle">mid</text>
+<text x="942" y="240" font-size="11" text-anchor="middle">1×1→BN→ReLU</text>
+<text x="942" y="256" font-size="11" text-anchor="middle">3×3→σ ⇒ A₁,A₂</text>
+
+<rect x="1010" y="150" width="120" height="60" rx="8" fill="#dbeafe" stroke="#3b82f6" stroke-width="2"/>
+<text x="1070" y="175" font-size="13" font-weight="bold" text-anchor="middle">block_3</text>
+<text x="1070" y="196" font-size="12" text-anchor="middle">10×10×2048</text>
+<rect x="1010" y="226" width="120" height="60" rx="8" fill="#f3e8ff" stroke="#a855f7" stroke-width="2"/>
+<text x="1070" y="251" font-size="13" font-weight="bold" text-anchor="middle">block_3</text>
+<text x="1070" y="272" font-size="12" text-anchor="middle">10×10×2048</text>
+
+<rect x="1145" y="150" width="105" height="136" rx="8" fill="#fffbeb" stroke="#f59e0b" stroke-width="2"/>
+<text x="1197" y="200" font-size="13" font-weight="bold" text-anchor="middle">RFAM</text>
+<text x="1197" y="220" font-size="13" font-weight="bold" text-anchor="middle">high</text>
+<text x="1197" y="240" font-size="11" text-anchor="middle">1×1→BN→ReLU</text>
+<text x="1197" y="256" font-size="11" text-anchor="middle">3×3→σ ⇒ A₁,A₂</text>
+
+<rect x="1265" y="150" width="140" height="136" rx="8" fill="#ecfdf5" stroke="#10b981" stroke-width="2"/>
+<text x="1335" y="196" font-size="13" font-weight="bold" text-anchor="middle">ConcatFusion</text>
+<text x="1335" y="218" font-size="11" text-anchor="middle">GAP native + concat</text>
+<text x="1335" y="238" font-size="11" text-anchor="middle">f ∈ R⁷⁰⁰⁸</text>
+<text x="1335" y="258" font-size="11" text-anchor="middle" fill="#555">1456+1456+4096</text>
+
+<rect x="1420" y="150" width="100" height="136" rx="8" fill="#eef2ff" stroke="#6366f1" stroke-width="2"/>
+<text x="1470" y="200" font-size="13" font-weight="bold" text-anchor="middle">FC head</text>
+<text x="1470" y="222" font-size="12" text-anchor="middle">7008→2</text>
+<text x="1470" y="244" font-size="12" text-anchor="middle">logits</text>
+
+<!-- lane1 arrows -->
+<line x1="480" y1="198" x2="498" y2="198" stroke="#333" stroke-width="2" marker-end="url(#arr)"/>
+<line x1="480" y1="522" x2="498" y2="522" stroke="#333" stroke-width="2" marker-end="url(#arr)"/>
+<line x1="620" y1="180" x2="633" y2="180" stroke="#333" stroke-width="2" marker-end="url(#arr)"/>
+<line x1="620" y1="256" x2="633" y2="256" stroke="#333" stroke-width="2" marker-end="url(#arr)"/>
+<line x1="740" y1="180" x2="753" y2="180" stroke="#333" stroke-width="2" marker-end="url(#arr)"/>
+<line x1="740" y1="256" x2="753" y2="256" stroke="#333" stroke-width="2" marker-end="url(#arr)"/>
+<circle cx="747" cy="180" r="10" fill="#fff" stroke="#f59e0b" stroke-width="2"/><text x="747" y="185" font-size="12" font-weight="bold" text-anchor="middle">×</text>
+<circle cx="747" cy="256" r="10" fill="#fff" stroke="#f59e0b" stroke-width="2"/><text x="747" y="261" font-size="12" font-weight="bold" text-anchor="middle">×</text>
+<line x1="875" y1="180" x2="888" y2="180" stroke="#333" stroke-width="2" marker-end="url(#arr)"/>
+<line x1="875" y1="256" x2="888" y2="256" stroke="#333" stroke-width="2" marker-end="url(#arr)"/>
+<line x1="995" y1="180" x2="1008" y2="180" stroke="#333" stroke-width="2" marker-end="url(#arr)"/>
+<line x1="995" y1="256" x2="1008" y2="256" stroke="#333" stroke-width="2" marker-end="url(#arr)"/>
+<circle cx="1002" cy="180" r="10" fill="#fff" stroke="#f59e0b" stroke-width="2"/><text x="1002" y="185" font-size="12" font-weight="bold" text-anchor="middle">×</text>
+<circle cx="1002" cy="256" r="10" fill="#fff" stroke="#f59e0b" stroke-width="2"/><text x="1002" y="261" font-size="12" font-weight="bold" text-anchor="middle">×</text>
+<line x1="1130" y1="180" x2="1143" y2="180" stroke="#333" stroke-width="2" marker-end="url(#arr)"/>
+<line x1="1130" y1="256" x2="1143" y2="256" stroke="#333" stroke-width="2" marker-end="url(#arr)"/>
+<line x1="1250" y1="180" x2="1263" y2="180" stroke="#333" stroke-width="2" marker-end="url(#arr)"/>
+<line x1="1250" y1="256" x2="1263" y2="256" stroke="#333" stroke-width="2" marker-end="url(#arr)"/>
+<circle cx="1257" cy="180" r="10" fill="#fff" stroke="#f59e0b" stroke-width="2"/><text x="1257" y="185" font-size="12" font-weight="bold" text-anchor="middle">×</text>
+<circle cx="1257" cy="256" r="10" fill="#fff" stroke="#f59e0b" stroke-width="2"/><text x="1257" y="261" font-size="12" font-weight="bold" text-anchor="middle">×</text>
+<line x1="1405" y1="218" x2="1418" y2="218" stroke="#333" stroke-width="2" marker-end="url(#arr)"/>
+<line x1="1520" y1="218" x2="1533" y2="218" stroke="#333" stroke-width="2" marker-end="url(#arr)"/>
+
+<!-- ============ LANE 2 ============ -->
+<text x="500" y="388" font-size="13" font-weight="bold" fill="#333">view 2 — RGB stream</text>
+<rect x="500" y="400" width="120" height="60" rx="8" fill="#dbeafe" stroke="#3b82f6" stroke-width="2"/>
+<text x="560" y="425" font-size="13" font-weight="bold" text-anchor="middle">block_1</text>
+<text x="560" y="446" font-size="12" text-anchor="middle">19×19×728</text>
+<rect x="500" y="476" width="120" height="60" rx="8" fill="#f3e8ff" stroke="#a855f7" stroke-width="2"/>
+<text x="560" y="501" font-size="13" font-weight="bold" text-anchor="middle">block_1</text>
+<text x="560" y="522" font-size="12" text-anchor="middle">19×19×728</text>
+<text x="500" y="550" font-size="12" fill="#6b7280">view 2 — freq stream</text>
+
+<rect x="635" y="400" width="105" height="136" rx="8" fill="#fffbeb" stroke="#f59e0b" stroke-width="2"/>
+<text x="687" y="450" font-size="13" font-weight="bold" text-anchor="middle">RFAM</text>
+<text x="687" y="470" font-size="13" font-weight="bold" text-anchor="middle">low</text>
+<text x="687" y="490" font-size="11" text-anchor="middle">shared with view 1</text>
+
+<rect x="755" y="400" width="120" height="60" rx="8" fill="#dbeafe" stroke="#3b82f6" stroke-width="2"/>
+<text x="815" y="425" font-size="13" font-weight="bold" text-anchor="middle">block_2</text>
+<text x="815" y="446" font-size="12" text-anchor="middle">19×19×728</text>
+<rect x="755" y="476" width="120" height="60" rx="8" fill="#f3e8ff" stroke="#a855f7" stroke-width="2"/>
+<text x="815" y="501" font-size="13" font-weight="bold" text-anchor="middle">block_2</text>
+<text x="815" y="522" font-size="12" text-anchor="middle">19×19×728</text>
+
+<rect x="890" y="400" width="105" height="136" rx="8" fill="#fffbeb" stroke="#f59e0b" stroke-width="2"/>
+<text x="942" y="450" font-size="13" font-weight="bold" text-anchor="middle">RFAM</text>
+<text x="942" y="470" font-size="13" font-weight="bold" text-anchor="middle">mid</text>
+<text x="942" y="490" font-size="11" text-anchor="middle">shared with view 1</text>
+
+<rect x="1010" y="400" width="120" height="60" rx="8" fill="#dbeafe" stroke="#3b82f6" stroke-width="2"/>
+<text x="1070" y="425" font-size="13" font-weight="bold" text-anchor="middle">block_3</text>
+<text x="1070" y="446" font-size="12" text-anchor="middle">10×10×2048</text>
+<rect x="1010" y="476" width="120" height="60" rx="8" fill="#f3e8ff" stroke="#a855f7" stroke-width="2"/>
+<text x="1070" y="501" font-size="13" font-weight="bold" text-anchor="middle">block_3</text>
+<text x="1070" y="522" font-size="12" text-anchor="middle">10×10×2048</text>
+
+<rect x="1145" y="400" width="105" height="136" rx="8" fill="#fffbeb" stroke="#f59e0b" stroke-width="2"/>
+<text x="1197" y="450" font-size="13" font-weight="bold" text-anchor="middle">RFAM</text>
+<text x="1197" y="470" font-size="13" font-weight="bold" text-anchor="middle">high</text>
+<text x="1197" y="490" font-size="11" text-anchor="middle">shared with view 1</text>
+
+<rect x="1265" y="400" width="140" height="136" rx="8" fill="#ecfdf5" stroke="#10b981" stroke-width="2"/>
+<text x="1335" y="446" font-size="13" font-weight="bold" text-anchor="middle">ConcatFusion</text>
+<text x="1335" y="468" font-size="11" text-anchor="middle">GAP native + concat</text>
+<text x="1335" y="488" font-size="11" text-anchor="middle">f ∈ R⁷⁰⁰⁸</text>
+<text x="1335" y="508" font-size="11" text-anchor="middle" fill="#555">1456+1456+4096</text>
+
+<rect x="1420" y="400" width="100" height="136" rx="8" fill="#eef2ff" stroke="#6366f1" stroke-width="2"/>
+<text x="1470" y="450" font-size="13" font-weight="bold" text-anchor="middle">FC head</text>
+<text x="1470" y="472" font-size="12" text-anchor="middle">7008→2</text>
+<text x="1470" y="494" font-size="12" text-anchor="middle">logits</text>
+
+<!-- lane2 arrows -->
+<line x1="480" y1="448" x2="498" y2="448" stroke="#333" stroke-width="2" marker-end="url(#arr)"/>
+<line x1="480" y1="556" x2="498" y2="556" stroke="#333" stroke-width="2" marker-end="url(#arr)"/>
+<line x1="620" y1="430" x2="633" y2="430" stroke="#333" stroke-width="2" marker-end="url(#arr)"/>
+<line x1="620" y1="506" x2="633" y2="506" stroke="#333" stroke-width="2" marker-end="url(#arr)"/>
+<line x1="740" y1="430" x2="753" y2="430" stroke="#333" stroke-width="2" marker-end="url(#arr)"/>
+<line x1="740" y1="506" x2="753" y2="506" stroke="#333" stroke-width="2" marker-end="url(#arr)"/>
+<circle cx="747" cy="430" r="10" fill="#fff" stroke="#f59e0b" stroke-width="2"/><text x="747" y="435" font-size="12" font-weight="bold" text-anchor="middle">×</text>
+<circle cx="747" cy="506" r="10" fill="#fff" stroke="#f59e0b" stroke-width="2"/><text x="747" y="511" font-size="12" font-weight="bold" text-anchor="middle">×</text>
+<line x1="875" y1="430" x2="888" y2="430" stroke="#333" stroke-width="2" marker-end="url(#arr)"/>
+<line x1="875" y1="506" x2="888" y2="506" stroke="#333" stroke-width="2" marker-end="url(#arr)"/>
+<line x1="995" y1="430" x2="1008" y2="430" stroke="#333" stroke-width="2" marker-end="url(#arr)"/>
+<line x1="995" y1="506" x2="1008" y2="506" stroke="#333" stroke-width="2" marker-end="url(#arr)"/>
+<circle cx="1002" cy="430" r="10" fill="#fff" stroke="#f59e0b" stroke-width="2"/><text x="1002" y="435" font-size="12" font-weight="bold" text-anchor="middle">×</text>
+<circle cx="1002" cy="506" r="10" fill="#fff" stroke="#f59e0b" stroke-width="2"/><text x="1002" y="511" font-size="12" font-weight="bold" text-anchor="middle">×</text>
+<line x1="1130" y1="430" x2="1143" y2="430" stroke="#333" stroke-width="2" marker-end="url(#arr)"/>
+<line x1="1130" y1="506" x2="1143" y2="506" stroke="#333" stroke-width="2" marker-end="url(#arr)"/>
+<line x1="1250" y1="430" x2="1263" y2="430" stroke="#333" stroke-width="2" marker-end="url(#arr)"/>
+<line x1="1250" y1="506" x2="1263" y2="506" stroke="#333" stroke-width="2" marker-end="url(#arr)"/>
+<circle cx="1257" cy="430" r="10" fill="#fff" stroke="#f59e0b" stroke-width="2"/><text x="1257" y="435" font-size="12" font-weight="bold" text-anchor="middle">×</text>
+<circle cx="1257" cy="506" r="10" fill="#fff" stroke="#f59e0b" stroke-width="2"/><text x="1257" y="511" font-size="12" font-weight="bold" text-anchor="middle">×</text>
+<line x1="1405" y1="468" x2="1418" y2="468" stroke="#333" stroke-width="2" marker-end="url(#arr)"/>
+<line x1="1520" y1="468" x2="1533" y2="468" stroke="#333" stroke-width="2" marker-end="url(#arr)"/>
+
+<text x="560" y="578" font-size="12" fill="#6b7280" text-anchor="middle">shared Xception (ImageNet init)</text>
+
+<!-- ============ LOSSES ============ -->
+<rect x="1535" y="200" width="180" height="130" rx="8" fill="#fef2f2" stroke="#ef4444" stroke-width="2"/>
+<text x="1625" y="232" font-size="14" font-weight="bold" text-anchor="middle">Focal loss</text>
+<text x="1625" y="254" font-size="12" text-anchor="middle">gamma = 2.0, neutral (1,1)</text>
+<text x="1625" y="274" font-size="12" text-anchor="middle">on logits of both</text>
+<text x="1625" y="294" font-size="12" text-anchor="middle">views vs label y</text>
+<text x="1625" y="314" font-size="11" text-anchor="middle" fill="#555">weight 1.0</text>
+
+<rect x="1010" y="306" width="360" height="72" rx="8" fill="#f0f9ff" stroke="#0ea5e9" stroke-width="2" stroke-dasharray="8 5"/>
+<text x="1190" y="332" font-size="13" font-weight="bold" text-anchor="middle">Consistency, train only: ((1 - f1·f2))² × 2.0, f = L2-normalized high slice</text>
+<text x="1190" y="354" font-size="12" text-anchor="middle">on HIGH slice only (4096-d); mid 1456-d available for staged mode</text>
+<text x="1190" y="372" font-size="11" text-anchor="middle" fill="#555">skipped in validation</text>
+<line x1="1300" y1="286" x2="1240" y2="306" stroke="#0ea5e9" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#arrB)"/>
+<line x1="1240" y1="378" x2="1300" y2="400" stroke="#0ea5e9" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#arrB)"/>
+
+<!-- ============ TRAINING REGIME ============ -->
+<rect x="20" y="610" width="1760" height="150" rx="10" fill="#f9fafb" stroke="#6b7280" stroke-width="1.6" stroke-dasharray="8 5"/>
+<text x="40" y="640" font-size="14" font-weight="bold" fill="#333">Training regime (train only, dashed = not in validation)</text>
+<text x="40" y="668" font-size="13" fill="#333">• Single balancing rule: stratified 50/50 batches + dataset 1:1 balance + neutral weights (triple combinations rejected by config validation).</text>
+<text x="40" y="694" font-size="13" fill="#333">• Best checkpoint + early stopping on validation AUC (never accuracy); per-manipulation AUC (DF / F2F / FS / NT) and the P(fake|real)–P(fake|fake) gap logged every epoch.</text>
+<text x="40" y="720" font-size="13" fill="#333">• Options (all off by default): RGB-only mode, staged mid/high consistency (0.3/0.7), gradient accumulation, frozen early BatchNorm blocks, head/attention LR multiplier + warmup.</text>
+<text x="40" y="746" font-size="13" fill="#333">• Validation: single unaugmented view, no batch splitting, consistency skipped — logits only.</text>
+
+<!-- ============ LEGEND ============ -->
+<text x="20" y="792" font-size="14" font-weight="bold" fill="#333">Legend</text>
+<rect x="20" y="802" width="22" height="16" fill="#dbeafe" stroke="#3b82f6" stroke-width="1.5"/><text x="48" y="815" font-size="12">RGB stream</text>
+<rect x="170" y="802" width="22" height="16" fill="#f3e8ff" stroke="#a855f7" stroke-width="1.5"/><text x="198" y="815" font-size="12">Frequency stream</text>
+<rect x="360" y="802" width="22" height="16" fill="#fffbeb" stroke="#f59e0b" stroke-width="1.5"/><text x="388" y="815" font-size="12">RFAM attention (× = gating)</text>
+<rect x="620" y="802" width="22" height="16" fill="#ecfdf5" stroke="#10b981" stroke-width="1.5"/><text x="648" y="815" font-size="12">Fusion</text>
+<rect x="740" y="802" width="22" height="16" fill="#eef2ff" stroke="#6366f1" stroke-width="1.5"/><text x="768" y="815" font-size="12">Head</text>
+<rect x="840" y="802" width="22" height="16" fill="#fef2f2" stroke="#ef4444" stroke-width="1.5"/><text x="868" y="815" font-size="12">Classification loss</text>
+<rect x="1030" y="802" width="22" height="16" fill="#f0f9ff" stroke="#0ea5e9" stroke-width="1.5" stroke-dasharray="4 2"/><text x="1058" y="815" font-size="12">Consistency (train only)</text>
+
+<!-- ============ CAPTION ============ -->
+<text x="20" y="852" font-size="14" font-weight="bold" fill="#333">Suggested paper caption</text>
+<text x="20" y="878" font-size="13" fill="#333">Figure: RFAMxCORE architecture as trained. Each face yields two augmented views (TwoTransform); a DCT high-pass frequency cue (α = 0.33) is</text>
+<text x="20" y="900" font-size="13" fill="#333">built on the clean image and geometrically replayed alongside RGB. A shared Xception backbone encodes both streams; RFAM gates (1×1 → BN → ReLU,</text>
+<text x="20" y="922" font-size="13" fill="#333">3×3 → sigmoid) reweight RGB and frequency features at three scales (19×19×728, 19×19×728, 10×10×2048). Gap-pooled streams are concatenated</text>
+<text x="20" y="944" font-size="13" fill="#333">(7008-d) and classified by a linear head trained with focal loss (gamma = 2.0); a squared-cosine consistency loss (x2.0) on the high-level slice</text>
+<text x="20" y="966" font-size="13" fill="#333">(4096-d) aligns the two views during training only. Model selection uses validation AUC with per-manipulation reporting.</text>
+<text x="20" y="996" font-size="12" fill="#6b7280">All tensor shapes verified by forward pass (Xception @299px). Backbone and attention weights shared across views and streams.</text>
+</svg>

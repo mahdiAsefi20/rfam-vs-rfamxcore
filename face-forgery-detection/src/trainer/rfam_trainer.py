@@ -4,7 +4,8 @@ import numpy as np
 import torch
 from sklearn.metrics import roc_auc_score
 
-from trainer.common import AverageMeterDict
+from evaluation.metrics import compute_fake_prob_gap, compute_tdr
+from trainer.common import AverageMeterDict, format_epoch_summary, mean_feature_norm
 
 
 def _softmax(x, axis=1):
@@ -142,18 +143,20 @@ class RFAMTrainer:
             for name, val in loss_dict.items():
                 metrics[f"loss_{name}"] = val.item()
             metrics["acc"] = acc
+            metrics["feat_norm"] = mean_feature_norm(model_out)
             meters.update(metrics, n)
 
             self._log_step(meters, loss_dict, batch_idx, num_batches, epoch, start)
 
-        epoch_auc = _compute_auc(np.concatenate(all_labels), np.concatenate(all_scores))
+        labels_np = np.concatenate(all_labels)
+        scores_np = np.concatenate(all_scores)
+        epoch_auc = _compute_auc(labels_np, scores_np)
+        gap_metrics = compute_fake_prob_gap(scores_np, labels_np)
+        tdr_metrics = compute_tdr(scores_np, labels_np)
         elapsed = time.time() - start
-        summary = (
-            f"Epoch {epoch+1} done  |  "
-            f"loss={meters.avg('loss'):.4f}  "
-            f"acc={meters.avg('acc'):.4f}  "
-            f"auc={epoch_auc:.4f}  "
-            f"time={elapsed:.0f}s"
+        summary = format_epoch_summary(
+            "Epoch", epoch, meters.avg("loss"), meters.avg("acc"),
+            epoch_auc, gap_metrics, meters.avg("feat_norm"), elapsed,
         )
         print(summary)
 
@@ -161,8 +164,12 @@ class RFAMTrainer:
             "loss": meters.avg("loss"),
             "acc": meters.avg("acc"),
             "auc": epoch_auc,
+            "feat_norm": meters.avg("feat_norm"),
             "time": elapsed,
+            **gap_metrics,
         }
+        for thr, val in tdr_metrics.items():
+            result[f"tdr_{thr}"] = val
         for name in loss_dict:
             result[f"loss_{name}"] = meters.avg(f"loss_{name}")
 
@@ -195,24 +202,31 @@ class RFAMTrainer:
 
                 metrics = {"loss": total_loss.item()}
                 metrics["acc"] = acc
+                metrics["feat_norm"] = mean_feature_norm(model_out)
                 meters.update(metrics, n)
 
-        epoch_auc = _compute_auc(np.concatenate(all_labels), np.concatenate(all_scores))
+        labels_np = np.concatenate(all_labels)
+        scores_np = np.concatenate(all_scores)
+        epoch_auc = _compute_auc(labels_np, scores_np)
+        gap_metrics = compute_fake_prob_gap(scores_np, labels_np)
+        tdr_metrics = compute_tdr(scores_np, labels_np)
         elapsed = time.time() - start
-        summary = (
-            f"Val {epoch+1} done  |  "
-            f"loss={meters.avg('loss'):.4f}  "
-            f"acc={meters.avg('acc'):.4f}  "
-            f"auc={epoch_auc:.4f}  "
-            f"time={elapsed:.0f}s"
+        summary = format_epoch_summary(
+            "Val", epoch, meters.avg("loss"), meters.avg("acc"),
+            epoch_auc, gap_metrics, meters.avg("feat_norm"), elapsed,
         )
         print(summary)
 
-        return {
+        result = {
             "loss": meters.avg("loss"),
             "acc": meters.avg("acc"),
             "auc": epoch_auc,
+            "feat_norm": meters.avg("feat_norm"),
+            **gap_metrics,
         }
+        for thr, val in tdr_metrics.items():
+            result[f"tdr_{thr}"] = val
+        return result
 
     def train(self, start_epoch=0, num_epochs=1):
         for epoch in range(start_epoch, num_epochs):

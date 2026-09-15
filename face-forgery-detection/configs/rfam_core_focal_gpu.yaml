@@ -1,0 +1,62 @@
+# GPU run config: rfam_core + focal loss (gamma 2.0, neutral weights).
+# Derived from configs/rfam_core.yaml on the spec branch. Full all-manipulation
+# training on RTX 3060 12GB. Batch size set by VRAM probe (see run log).
+training_mode: rfam_core
+backbone:
+  name: xception
+  fc_in_features: 3504
+attention:
+  name: rfam
+  num_scales: 3
+  bottleneck_ratio: 1
+fusion:
+  name: concat
+loss:
+  - name: focal
+    weight: 1.0
+    gamma: 2.0
+    # Single balancing rule: neutral, like the CE default (stratified 50/50
+    # batches + dataset 1:1 balance already balance the classes).
+    real_weight: 1.0
+    fake_weight: 1.0
+  - name: consistency_cos
+    weight: 2.0
+    levels: high
+    mid_weight: 0.3
+    high_weight: 0.7
+dataset:
+  name: ffpp
+  root: /mnt/d/Dataset/FF_nys_prep_with_mask/
+  quality: c23
+  manipulation: all
+  split_json: /mnt/d/Dataset/FF_nys_prep_with_mask/split/train.json
+  val_split_json: /mnt/d/Dataset/FF_nys_prep_with_mask/split/val.json
+  balance:
+    real_duplicates: 2
+    fake_keep_ratio: 0.5
+    seed: 42
+augmentation:
+  name: DFDC_selim
+  two_transform: true
+optimizer:
+  lr: 0.0002
+  weight_decay: 0.00001
+  head_lr_mult: 1.0
+  warmup_epochs: 0
+training:
+  epochs: 50
+  # VRAM probe on RTX 3060 12GB (dual-stream Xception @299px, TwoTransform
+  # doubled batches): loader batch 10 = 20 samples/step peaks at 10.0 GiB,
+  # stable across steps; batch 12 left no headroom for val/workers.
+  batch_size: 10
+  sampler: stratified
+  accum_steps: 1
+  freeze_early_bn_blocks: 0
+  num_workers: 4
+  patience: 50
+  amp: false
+  log_interval: 50
+  checkpoint_dir: checkpoints/rfam_core_focal_all/
+  save_interval: 5
+mlflow:
+  experiment_name: rfam_core_focal_all_gpu

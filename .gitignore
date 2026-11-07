@@ -214,7 +214,11 @@ __marimo__/
 .streamlit/secrets.toml
 
 /face-forgery-detection/mlruns
+/face-forgery-detection/mlruns_local/
+/face-forgery-detection/mlrunsserver/
+/face-forgery-detection/outputs/
 /face-forgery-detection/ipynb_checkpoints
+*:Zone.Identifier
 
 # Model checkpoints (large binary files)
 *.pth

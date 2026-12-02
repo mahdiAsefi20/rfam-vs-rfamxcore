@@ -10,7 +10,8 @@ from registry import DATASETS
 @DATASETS.register("celebdf")
 class CelebDFDataset(BaseDataset):
     def __init__(self, root, split_json=None, transform=None, freq_cue=None,
-                 normalize=None, mode="rfam", quality="c23", split="train"):
+                 normalize=None, mode="rfam", quality="c23", split="train",
+                 freq_normalize=None, rgb_only=False, return_paths=False):
         super().__init__(
             root=root,
             split_json=split_json,
@@ -19,6 +20,9 @@ class CelebDFDataset(BaseDataset):
             normalize=normalize,
             mode=mode,
             quality=quality,
+            freq_normalize=freq_normalize,
+            rgb_only=rgb_only,
+            return_paths=return_paths,
         )
 
         all_videos = sorted(

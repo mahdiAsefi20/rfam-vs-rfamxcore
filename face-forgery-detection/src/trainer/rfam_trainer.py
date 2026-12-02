@@ -33,7 +33,7 @@ def _compute_auc(all_labels, all_scores):
 class RFAMTrainer:
     def __init__(self, model, train_loader, val_loader, optimizer,
                  loss_composite, config, device=None, log_interval=50,
-                 mlflow_log_fn=None):
+                 mlflow_log_fn=None, ema=None):
         self.model = model
         self.train_loader = train_loader
         self.val_loader = val_loader
@@ -42,6 +42,7 @@ class RFAMTrainer:
         self.config = config
         self.log_interval = log_interval
         self.mlflow_log_fn = mlflow_log_fn
+        self.ema = ema
         self.global_step = 0
 
         if device is None:
@@ -124,12 +125,16 @@ class RFAMTrainer:
                 self.scaler.scale(total_loss).backward()
                 self.scaler.step(self.optimizer)
                 self.scaler.update()
+                if self.ema is not None:
+                    self.ema.update(self.model)
             else:
                 model_out = self.model(rgb, freq)
                 model_out["gt_sim"] = gt_sim
                 total_loss, loss_dict = self.loss_composite(model_out, label)
                 total_loss.backward()
                 self.optimizer.step()
+                if self.ema is not None:
+                    self.ema.update(self.model)
 
             logits = model_out["logits"].detach().cpu().numpy()
             label_np = label.detach().cpu().numpy()

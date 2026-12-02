@@ -1,0 +1,78 @@
+# Phase A / roadmap opportunity #1: leave-one-manipulation-out (LOMO).
+#
+# Train and validate on three FF++ manipulations; the fourth is removed from
+# both and evaluated once per epoch on the test split (video AUC is the primary
+# metric).  Run all four folds by overriding BOTH the hold-out and the run
+# directory, e.g.:
+#
+#   python src/train.py --config configs/rfam_core_lomo.yaml \
+#     dataset.holdout_manipulation=DF \
+#     training.checkpoint_dir=checkpoints/lomo_DF/ \
+#     mlflow.experiment_name=lomo_DF
+#   ... F2F, FS, NT ...
+#
+# Protocol: the hold-out fold is the *evaluation* target.  Do not select the
+# checkpoint or tune hyperparameters on it.  Report the mean over folds, not
+# the best fold; Celeb-DF stays read-once at the end.
+training_mode: rfam_core
+backbone:
+  name: xception
+  fc_in_features: 3504
+attention:
+  name: rfam
+  num_scales: 3
+  bottleneck_ratio: 1
+fusion:
+  name: concat
+loss:
+  - name: focal
+    weight: 1.0
+    gamma: 2.0
+    real_weight: 1.0
+    fake_weight: 1.0
+  - name: consistency_cos
+    weight: 2.0
+    levels: high
+    mid_weight: 0.3
+    high_weight: 0.7
+dataset:
+  name: ffpp
+  root: /mnt/d/Dataset/FF_nys_prep_with_mask/
+  quality: c23
+  manipulation: all
+  # LOMO fold. Override on the command line for F2F/FS/NT.
+  holdout_manipulation: DF
+  split_json: /mnt/d/Dataset/FF_nys_prep_with_mask/split/train.json
+  val_split_json: /mnt/d/Dataset/FF_nys_prep_with_mask/split/val.json
+  # Defaults to test.json next to val.json when omitted.
+  # holdout_split_json: /mnt/d/Dataset/FF_nys_prep_with_mask/split/test.json
+  balance:
+    real_duplicates: 2
+    fake_keep_ratio: 0.5
+    seed: 42
+augmentation:
+  name: DFDC_selim
+  two_transform: true
+optimizer:
+  lr: 0.0002
+  weight_decay: 0.00001
+  head_lr_mult: 1.0
+  warmup_epochs: 0
+training:
+  # Fixed epoch grid across all four folds; no per-fold early stopping.
+  epochs: 10
+  batch_size: 10
+  sampler: stratified
+  accum_steps: 1
+  freeze_early_bn_blocks: 0
+  num_workers: 4
+  patience: 50
+  amp: false
+  log_interval: 50
+  checkpoint_dir: checkpoints/lomo_DF/
+  save_interval: 5
+  # In-domain AUC on the three remaining manipulations. The LOMO fold is
+  # logged as lomo/* but is never the selection signal.
+  selection_metric: val_auc
+mlflow:
+  experiment_name: lomo_DF

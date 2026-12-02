@@ -33,6 +33,35 @@ def compute_tdr(predictions, labels, fpr_thresholds=(0.001, 0.0001)):
     return tdr
 
 
+def compute_eer(predictions, labels):
+    """Equal error rate: the point where FPR and FNR cross.
+
+    Returns 0.0 for a single-class or otherwise uncomputable input rather than
+    raising, matching the other metric helpers.
+    """
+    try:
+        fprs, tprs, _ = roc_curve(labels, predictions)
+    except Exception:
+        return 0.0
+    fnrs = 1.0 - tprs
+    idx = int(np.nanargmin(np.abs(fprs - fnrs)))
+    return float((fprs[idx] + fnrs[idx]) / 2.0)
+
+
+def compute_tpr_at_fpr(predictions, labels, fpr_thresholds=(0.001, 0.01, 0.1)):
+    """TPR at fixed FPR operating points (interpolated ROC curve)."""
+    try:
+        fprs, tprs, _ = roc_curve(labels, predictions)
+    except Exception:
+        return {float(t): 0.0 for t in fpr_thresholds}
+    result = {}
+    for threshold in fpr_thresholds:
+        idx = int(np.searchsorted(fprs, threshold, side="right") - 1)
+        idx = max(0, min(idx, len(tprs) - 1))
+        result[float(threshold)] = float(tprs[idx])
+    return result
+
+
 def compute_fake_prob_gap(predictions, labels):
     """Mean P(fake) per class and their gap.
 

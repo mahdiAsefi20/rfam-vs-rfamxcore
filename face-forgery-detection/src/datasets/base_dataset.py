@@ -60,6 +60,7 @@ class BaseDataset(Dataset):
         quality="c23",
         freq_normalize=None,
         rgb_only=False,
+        return_paths=False,
     ):
         super().__init__()
         self.root = root
@@ -74,6 +75,10 @@ class BaseDataset(Dataset):
         self.freq_normalize = freq_normalize
         # RGB-only ablation: frequency stream disabled, both streams carry RGB.
         self.rgb_only = rgb_only
+        # Evaluation harness: append the frame path to the non-RFAM tuple so
+        # scores can be aggregated to video level. Training keeps the legacy
+        # 3-tuple.
+        self.return_paths = bool(return_paths)
         self.imgs = []
         self._filename_to_path = {}
 
@@ -171,6 +176,19 @@ class BaseDataset(Dataset):
             rgb = self._apply_normalize(rgb_view)
             freq = self._apply_normalize(rgb_view)
             return rgb, freq
+        if getattr(self.freq_cue, "signed", False):
+            # Signed residual: run the cue on the already-augmented [0, 1]
+            # view. The old path round-trips the cue through PIL to replay the
+            # augmentation, which would clamp the residual back to [0, 1] and
+            # silently discard the sign. This also matches the reference order
+            # (DCT on the augmented image, before normalization). Both streams
+            # are spatially identical by construction, so no RNG replay is
+            # needed.
+            rgb_view = self._augmented_view(image)
+            freq_view = self.freq_cue(rgb_view)
+            rgb = self._apply_normalize(rgb_view)
+            freq = self._apply_freq_normalize(freq_view)
+            return rgb, freq
         clean = self._clean_tensor(image)
         freq_clean = self.freq_cue(clean)
         rgb_view, freq_view = self._joint_augmented_views(image, freq_clean)
@@ -202,6 +220,9 @@ class BaseDataset(Dataset):
             return rgb, freq, float(label), sim_tensor, img_path
 
         rgb, freq = self._dual_stream_views(image)
+
+        if self.return_paths:
+            return rgb, freq, float(label), img_path
 
         return rgb, freq, float(label)
 

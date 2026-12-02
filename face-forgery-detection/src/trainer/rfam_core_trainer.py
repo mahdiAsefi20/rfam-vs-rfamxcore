@@ -58,6 +58,8 @@ def _early_bn_modules(model, num_blocks):
         return []
     import torch.nn as nn
 
+    from models.backbones.dual_bn import DualBatchNorm2d
+
     stage_attrs = [
         ["conv1", "bn1", "conv2", "bn2", "block1", "block2", "block3"],
         ["block4", "block5", "block6", "block7", "block8", "block9",
@@ -72,7 +74,7 @@ def _early_bn_modules(model, num_blocks):
                 continue
             for sub in m.modules():
                 if isinstance(sub, (nn.BatchNorm1d, nn.BatchNorm2d, nn.BatchNorm3d,
-                                    nn.SyncBatchNorm)):
+                                    nn.SyncBatchNorm, DualBatchNorm2d)):
                     mods.append(sub)
     # Deduplicate while preserving order.
     seen, uniq = set(), []
@@ -107,7 +109,7 @@ def _compute_auc(all_labels, all_scores):
 class RFAMxCORETrainer:
     def __init__(self, model, train_loader, val_loader, optimizer,
                  loss_composite, config, device=None, log_interval=50,
-                 mlflow_log_fn=None, record_batch_history=False):
+                 mlflow_log_fn=None, record_batch_history=False, ema=None):
         self.model = model
         self.train_loader = train_loader
         self.val_loader = val_loader
@@ -117,6 +119,7 @@ class RFAMxCORETrainer:
         self.log_interval = log_interval
         self.mlflow_log_fn = mlflow_log_fn
         self.record_batch_history = record_batch_history
+        self.ema = ema
         self.batch_history = []
         self.global_step = 0
 
@@ -242,6 +245,8 @@ class RFAMxCORETrainer:
                     self.scaler.step(self.optimizer)
                     self.scaler.update()
                     self.optimizer.zero_grad()
+                    if self.ema is not None:
+                        self.ema.update(self.model)
             else:
                 model_out = self.model(rgb, freq, doubled=doubled)
                 total_loss, loss_dict = self.loss_composite(model_out, label)
@@ -249,6 +254,8 @@ class RFAMxCORETrainer:
                 if is_step:
                     self.optimizer.step()
                     self.optimizer.zero_grad()
+                    if self.ema is not None:
+                        self.ema.update(self.model)
 
             logits = model_out["logits"].detach().cpu().numpy()
             label_np = label.detach().cpu().numpy()

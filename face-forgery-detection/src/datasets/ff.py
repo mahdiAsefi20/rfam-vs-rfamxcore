@@ -8,6 +8,36 @@ from collections import defaultdict
 from datasets.base_dataset import BaseDataset
 from registry import DATASETS
 
+#: Canonical FF++ forgery-type directories and their short aliases.
+MANIPULATION_ALIASES = {
+    "DF": "Deepfakes",
+    "Deepfakes": "Deepfakes",
+    "F2F": "Face2Face",
+    "Face2Face": "Face2Face",
+    "FS": "FaceSwap",
+    "FaceSwap": "FaceSwap",
+    "NT": "NeuralTextures",
+    "NeuralTextures": "NeuralTextures",
+}
+ALL_MANIPULATIONS = ("Deepfakes", "Face2Face", "FaceSwap", "NeuralTextures")
+
+
+def resolve_manipulations(manipulation):
+    """Expand a manipulation spec (alias or ``all``) to canonical directories."""
+    if manipulation is None or manipulation == "all":
+        return list(ALL_MANIPULATIONS)
+    if isinstance(manipulation, (list, tuple)):
+        names = []
+        for item in manipulation:
+            names.extend(resolve_manipulations(item))
+        return list(dict.fromkeys(names))
+    if manipulation not in MANIPULATION_ALIASES:
+        raise ValueError(
+            f"Unknown FF++ manipulation {manipulation!r}: expected one of "
+            f"{sorted(MANIPULATION_ALIASES)} or 'all'."
+        )
+    return [MANIPULATION_ALIASES[manipulation]]
+
 
 @DATASETS.register("ffpp")
 class FFppDataset(BaseDataset):
@@ -26,6 +56,8 @@ class FFppDataset(BaseDataset):
         balance_aug=None,
         freq_normalize=None,
         rgb_only=False,
+        exclude_manipulation=None,
+        return_paths=False,
     ):
         super().__init__(
             root=root,
@@ -37,8 +69,12 @@ class FFppDataset(BaseDataset):
             quality=quality,
             freq_normalize=freq_normalize,
             rgb_only=rgb_only,
+            return_paths=return_paths,
         )
         self.manipulation = manipulation
+        #: LOMO hold-out: this forgery type is removed from the requested set.
+        #: None keeps the legacy behaviour (all / one manipulation).
+        self.exclude_manipulation = exclude_manipulation
         self.split = split
         self.balance = balance
         self.balance_aug = balance_aug
@@ -61,14 +97,18 @@ class FFppDataset(BaseDataset):
         self._build_filename_index()
 
     def _resolve_fake_types(self):
-        manip_map = {
-            "all": ["Deepfakes", "Face2Face", "FaceSwap", "NeuralTextures"],
-            "DF": ["Deepfakes"],
-            "F2F": ["Face2Face"],
-            "FS": ["FaceSwap"],
-            "NT": ["NeuralTextures"],
-        }
-        return manip_map.get(self.manipulation, [self.manipulation])
+        requested = resolve_manipulations(self.manipulation)
+        if self.exclude_manipulation:
+            excluded = set(resolve_manipulations(self.exclude_manipulation))
+            requested = [m for m in requested if m not in excluded]
+            if not requested:
+                raise ValueError(
+                    "dataset.holdout_manipulation removes every requested "
+                    f"manipulation: manipulation={self.manipulation!r}, "
+                    f"exclude={self.exclude_manipulation!r}. Evaluate the "
+                    "hold-out with manipulation=<holdout> and no exclusion."
+                )
+        return requested
 
     def _build_pair_maps(self, pairs):
         """Map every image to its opposite-class pair by (video_id, basename).

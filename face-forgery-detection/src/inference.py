@@ -21,6 +21,7 @@ def build_model_from_config(config):
             fc_in_features=fc_in_features,
             num_classes=2,
             pretrained=False,
+            separate_stream_bn=bool(config["backbone"].get("separate_stream_bn", False)),
         )
     else:
         from models.backbones.timm_backbone import TimmBackbone
@@ -38,11 +39,22 @@ def build_model_from_config(config):
     else:
         fusion = FUSIONS.get(fusion_name)()
 
+    frequency_stem = None
+    freq_cfg = config.get("frequency", {}) or {}
+    if freq_cfg.get("filter_bank", False):
+        from models.frequency_stem import FrequencyFilterBank
+        frequency_stem = FrequencyFilterBank(
+            learnable=bool(freq_cfg.get("filter_bank_learnable", True))
+        )
+
+    attention = config.get("attention", {}) or {}
     model = Detector(
         backbone=backbone,
         fusion=fusion,
         mode=config["training_mode"],
         num_classes=2,
+        attention_bottleneck_ratio=int(attention.get("bottleneck_ratio", 1) or 1),
+        frequency_stem=frequency_stem,
     )
     return model
 
@@ -84,18 +96,28 @@ def _infer_model_from_checkpoint(ckpt):
 
 
 class Inferencer:
-    def __init__(self, checkpoint_path, device="cuda"):
+    def __init__(self, checkpoint_path, device="cuda", use_ema=False):
         self.device = torch.device(device)
         ckpt = torch.load(checkpoint_path, map_location=self.device, weights_only=False)
+        self.checkpoint = ckpt
         self.training_mode = ckpt.get("training_mode", "rfam_core")
+        self.config = ckpt.get("config", None)
 
         if "config" in ckpt:
             self.model = build_model_from_config(ckpt["config"])
         else:
             self.model, self.training_mode = _infer_model_from_checkpoint(ckpt)
 
-        self.model.load_state_dict(ckpt["model"], strict=False)
-        has_rfam_in_model = any(k.startswith("rfam_low.") for k in ckpt["model"])
+        weights = ckpt["model"]
+        if use_ema:
+            if "ema" not in ckpt:
+                raise ValueError(
+                    f"{checkpoint_path} has no EMA weights; resume/run with "
+                    "training.ema_decay > 0 or pass --use-ema only when present."
+                )
+            weights = ckpt["ema"]
+        self.model.load_state_dict(weights, strict=False)
+        has_rfam_in_model = any(k.startswith("rfam_low.") for k in weights)
         if not has_rfam_in_model and "rfam_low" in ckpt:
             self.model.rfam_low.load_state_dict(ckpt["rfam_low"])
             self.model.rfam_mid.load_state_dict(ckpt["rfam_mid"])
@@ -196,6 +218,8 @@ def main():
     parser.add_argument("--split", type=str, default="train", choices=["train", "test", "all"],
                         help="Celeb-DF split: train, test, or all")
     parser.add_argument("--device", type=str, default="cuda", help="Device (cuda/cpu)")
+    parser.add_argument("--use-ema", action="store_true",
+                        help="Load the EMA weights stored in the checkpoint")
     parser.add_argument("--manipulation", type=str, default="all",
                         choices=["all", "DF", "F2F", "FS", "NT"],
                         help="FF++ manipulation type to evaluate (default: all)")
@@ -207,7 +231,7 @@ def main():
     transform = get_augmentation(name="None", include_normalize=False)
     normalize = get_normalize(norm="imagenet")
 
-    inferencer = Inferencer(args.checkpoint, device=args.device)
+    inferencer = Inferencer(args.checkpoint, device=args.device, use_ema=args.use_ema)
     training_mode = inferencer.training_mode
 
     if args.split_json:

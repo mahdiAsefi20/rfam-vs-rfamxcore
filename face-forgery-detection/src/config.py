@@ -14,6 +14,21 @@ RANDOM_SAMPLER = "random"
 #: Losses whose (real, fake) class weights participate in the single-balancing rule.
 CLASSIFICATION_LOSS_NAMES = ("ce", "focal")
 
+#: FF++ forgery types usable as a LOMO hold-out.
+HOLDOUT_MANIPULATIONS = (
+    "DF", "Deepfakes", "F2F", "Face2Face", "FS", "FaceSwap", "NT", "NeuralTextures",
+)
+MANIPULATION_ALIASES = {
+    "DF": "Deepfakes", "Deepfakes": "Deepfakes",
+    "F2F": "Face2Face", "Face2Face": "Face2Face",
+    "FS": "FaceSwap", "FaceSwap": "FaceSwap",
+    "NT": "NeuralTextures", "NeuralTextures": "NeuralTextures",
+}
+
+#: Checkpoint-selection metrics. ``val_ema_auc`` is the domain-robust choice;
+#: both are in-domain by design (Celeb-DF is never a selection signal).
+SELECTION_METRICS = ("val_auc", "val_ema_auc")
+
 
 def load_config(config_path, overrides=None):
     cfg = OmegaConf.load(config_path)
@@ -45,6 +60,7 @@ def validate_config(cfg):
     _validate_single_balancing_rule(cfg)
     _validate_issue6_options(cfg)
     _validate_optimizer_options(cfg)
+    _validate_generalization_options(cfg)
     _reject_removed_aliases(cfg)
 
 
@@ -180,6 +196,78 @@ def _reject_removed_aliases(cfg):
             raise ValueError(
                 f"training.{key} is not a known key: use training.val_sampler_seed."
             )
+
+
+def _validate_generalization_options(cfg):
+    """Fail fast on malformed LOMO / frequency / EMA knobs."""
+    dataset = cfg.get("dataset", None) or {}
+    holdout = dataset.get("holdout_manipulation", None)
+    if holdout not in (None, ""):
+        if holdout not in HOLDOUT_MANIPULATIONS:
+            raise ValueError(
+                "dataset.holdout_manipulation must be one of "
+                f"{list(HOLDOUT_MANIPULATIONS)} or null, got {holdout!r}."
+            )
+        manipulation = dataset.get("manipulation", "all")
+        if manipulation not in (None, "all"):
+            if MANIPULATION_ALIASES.get(manipulation, manipulation) == (
+                MANIPULATION_ALIASES.get(holdout, holdout)
+            ):
+                raise ValueError(
+                    "dataset.holdout_manipulation cannot equal "
+                    f"dataset.manipulation={manipulation!r}: that would remove "
+                    "every training fake. Evaluate the hold-out with "
+                    "manipulation=<holdout> and no exclusion."
+                )
+
+    training = cfg.get("training", None) or {}
+    decay = training.get("ema_decay", None)
+    if decay is not None:
+        try:
+            decay_ok = 0.0 <= float(decay) <= 1.0
+        except (TypeError, ValueError):
+            decay_ok = False
+        if not decay_ok:
+            raise ValueError(
+                f"training.ema_decay must be in [0, 1] (0 disables EMA), got {decay!r}."
+            )
+    metric = training.get("selection_metric", "val_auc")
+    if metric not in SELECTION_METRICS:
+        raise ValueError(
+            f"training.selection_metric must be one of {list(SELECTION_METRICS)}, "
+            f"got {metric!r}."
+        )
+    if metric == "val_ema_auc" and (decay is None or float(decay) <= 0):
+        raise ValueError(
+            "training.selection_metric=val_ema_auc requires training.ema_decay > 0; "
+            "otherwise the EMA weights are never created and selection silently "
+            "falls back to the raw model."
+        )
+
+    freq = cfg.get("frequency", None) or {}
+    for key in ("signed", "standardize", "filter_bank", "filter_bank_learnable"):
+        if key in freq and freq[key] is not None and not isinstance(freq[key], bool):
+            raise ValueError(f"frequency.{key} must be a bool, got {freq[key]!r}.")
+    if freq.get("signed_clip", None) is not None:
+        try:
+            ok = float(freq["signed_clip"]) > 0
+        except (TypeError, ValueError):
+            ok = False
+        if not ok:
+            raise ValueError("frequency.signed_clip must be a float > 0.")
+    stats_path = freq.get("stats_path", None)
+    if stats_path is not None and not isinstance(stats_path, str):
+        raise ValueError("frequency.stats_path must be a path string.")
+
+    backbone = cfg.get("backbone", None) or {}
+    separate = backbone.get("separate_stream_bn", False)
+    if not isinstance(separate, bool):
+        raise ValueError("backbone.separate_stream_bn must be a bool.")
+    if separate and backbone.get("name") != "xception":
+        raise ValueError(
+            "backbone.separate_stream_bn is currently implemented for the "
+            "xception backbone only."
+        )
 
 
 def _validate_single_balancing_rule(cfg):

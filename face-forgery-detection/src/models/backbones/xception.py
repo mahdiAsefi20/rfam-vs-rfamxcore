@@ -4,6 +4,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 import torch.utils.model_zoo as model_zoo
 
+from models.backbones.dual_bn import DualBatchNorm2d, convert_to_dual_bn
 from registry import BACKBONES
 
 model_urls = {
@@ -80,11 +81,14 @@ class Block(nn.Module):
 
 @BACKBONES.register("xception")
 class XceptionBackbone(nn.Module):
-    def __init__(self, fc_in_features=625, num_classes=2, pretrained=True, return_tuple=False):
+    def __init__(self, fc_in_features=625, num_classes=2, pretrained=True,
+                 return_tuple=False, separate_stream_bn=False):
         super().__init__()
 
         self.num_classes = num_classes
         self.return_tuple = return_tuple
+        self.separate_stream_bn = bool(separate_stream_bn)
+        self._dual_bns = []
 
         self.conv1 = nn.Conv2d(3, 32, 3, 2, 0, bias=False)
         self.bn1 = nn.BatchNorm2d(32)
@@ -120,6 +124,18 @@ class XceptionBackbone(nn.Module):
 
         if pretrained:
             self._load_pretrained(fc_in_features, num_classes)
+
+        # Convert after the pretrained load so both banks inherit the source
+        # statistics (and the single-BN state dict keys still match the URL).
+        if self.separate_stream_bn:
+            convert_to_dual_bn(self)
+            self._dual_bns = [m for m in self.modules() if isinstance(m, DualBatchNorm2d)]
+            self.set_stream("rgb")
+
+    def set_stream(self, stream):
+        """Select the BN bank used by the next forward pass (no-op if shared)."""
+        for bn in self._dual_bns:
+            bn.set_stream(stream)
 
     def _load_pretrained(self, fc_in_features, num_classes):
         try:

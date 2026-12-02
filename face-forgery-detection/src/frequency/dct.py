@@ -8,15 +8,24 @@ class FrequencyCue(nn.Module):
     """Paper-faithful frequency-aware cue (RFAM Eq. 1-3).
 
     Applies a hard triangular high-pass mask in the DCT domain of the
-    grayscale image and returns the 3-channel IDCT result clipped to [0, 1].
-    The input must be the PRE-normalization [0, 1] float view (the reference
-    computes the DCT on the augmented image before ImageNet Normalize).
+    grayscale image and returns the 3-channel IDCT result. The input must be
+    the PRE-normalization [0, 1] float view (the reference computes the DCT on
+    the augmented image before ImageNet Normalize).
+
+    ``signed=False`` (default) keeps the historical behaviour: the IDCT
+    residual is half-wave rectified to [0, 1]. ``signed=True`` preserves the
+    signed residual (clipped to ``signed_clip``) so the frequency stream is not
+    forced to discard negative high-frequency energy before normalization.
+    The signed path must be fed the augmented [0, 1] view directly; converting
+    it to a PIL image would destroy the sign.
     """
 
-    def __init__(self, alpha=0.33, mode="highpass"):
+    def __init__(self, alpha=0.33, mode="highpass", signed=False, signed_clip=3.0):
         super().__init__()
         self.alpha = alpha
         self.mode = mode
+        self.signed = bool(signed)
+        self.signed_clip = float(signed_clip)
 
     def forward(self, x):
         if isinstance(x, (list, tuple)):
@@ -42,7 +51,10 @@ class FrequencyCue(nn.Module):
             out_list.append(idct_result)
 
         freq = np.stack(out_list, axis=0)
-        freq = np.clip(freq, 0, 1)
+        if self.signed:
+            freq = np.clip(freq, -self.signed_clip, self.signed_clip)
+        else:
+            freq = np.clip(freq, 0, 1)
         freq_3ch = np.stack([freq, freq, freq], axis=1)
         result = torch.from_numpy(freq_3ch).to(x.device, x.dtype)
 

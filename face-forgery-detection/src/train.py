@@ -15,6 +15,7 @@ from config import (
     validate_config,
 )
 from datasets import FFppDataset
+from datasets.ff import resolve_manipulations
 from evaluation.metrics import (
     compute_accuracy,
     compute_auc,
@@ -26,6 +27,7 @@ from losses.composite import LossComposite
 from models.detector import Detector
 from registry import BACKBONES, FUSIONS
 from trainer.common import EarlyStopping, StratifiedBatchSampler, save_checkpoint
+from trainer.ema import ModelEMA
 from trainer.rfam_core_trainer import RFAMxCORETrainer
 from trainer.rfam_trainer import RFAMTrainer
 from transforms.augmentations import (
@@ -102,10 +104,16 @@ def apply_class_weight_defaults(loss_configs, stratified=True):
 
 def _build_backbone(cfg):
     backbone_cfg = cfg.backbone
+    kwargs = {}
+    if backbone_cfg.name == "xception":
+        kwargs["separate_stream_bn"] = bool(
+            backbone_cfg.get("separate_stream_bn", False)
+        )
     return BACKBONES.get(backbone_cfg.name)(
         fc_in_features=backbone_cfg.fc_in_features,
         num_classes=2,
         pretrained=backbone_cfg.get("pretrained", True),
+        **kwargs,
     )
 
 
@@ -127,12 +135,20 @@ def _build_detector(cfg, backbone, fusion):
         bottleneck_ratio = 1
     if bottleneck_ratio is None or bottleneck_ratio < 1:
         bottleneck_ratio = 1
+    frequency_stem = None
+    freq_cfg = cfg.get("frequency", {}) or {}
+    if freq_cfg.get("filter_bank", False):
+        from models.frequency_stem import FrequencyFilterBank
+        frequency_stem = FrequencyFilterBank(
+            learnable=bool(freq_cfg.get("filter_bank_learnable", True))
+        )
     return Detector(
         backbone=backbone,
         fusion=fusion,
         mode=cfg.training_mode,
         num_classes=2,
         attention_bottleneck_ratio=bottleneck_ratio,
+        frequency_stem=frequency_stem,
     )
 
 
@@ -150,6 +166,73 @@ def _build_transforms(cfg):
     return transform, normalize, freq_normalize, rgb_only
 
 
+def _frequency_config(cfg):
+    return cfg.get("frequency", {}) or {}
+
+
+def _build_frequency(cfg, transform, rgb_only=False):
+    """Build the frequency cue and its normalization.
+
+    Legacy configs (no ``frequency`` section) keep the ImageNet-normalized
+    [0, 1] cue.  The Phase B config sets ``frequency.signed`` and
+    ``frequency.standardize``; the latter uses cached train-split statistics
+    and auto-estimates them once when the cache is missing.
+    """
+    if rgb_only:
+        return None, None
+    freq_cfg = _frequency_config(cfg)
+    cue = FrequencyCue(
+        alpha=float(freq_cfg.get("alpha", 0.33)),
+        mode=freq_cfg.get("mode", "highpass"),
+        signed=bool(freq_cfg.get("signed", False)),
+        signed_clip=float(freq_cfg.get("signed_clip", 3.0)),
+    )
+    if not freq_cfg.get("standardize", False):
+        norm_name = cfg.augmentation.get("freq_norm", cfg.augmentation.get("norm", "imagenet"))
+        return cue, get_normalize(norm=norm_name)
+
+    explicit_mean = freq_cfg.get("mean", None)
+    explicit_std = freq_cfg.get("std", None)
+    stats = None
+    if explicit_mean is not None and explicit_std is not None:
+        from frequency.stats import _as_channel_stats
+        mean, std = _as_channel_stats(explicit_mean, explicit_std)
+        stats = {"mean": mean, "std": std, "source": "config"}
+    else:
+        from frequency.stats import DEFAULT_STATS_PATH, load_frequency_stats
+        stats_path = freq_cfg.get("stats_path", DEFAULT_STATS_PATH)
+        stats = load_frequency_stats(stats_path)
+        if stats is None:
+            from frequency.stats import compute_frequency_stats, save_frequency_stats
+            print(
+                f"[frequency] no cached stats at {stats_path}; estimating from "
+                "the training split (one-off)."
+            )
+            probe = _build_dataset(
+                cfg,
+                transform,
+                None,
+                cue,
+                freq_normalize=None,
+                rgb_only=False,
+                split="train",
+                exclude_manipulation=cfg.dataset.get("holdout_manipulation"),
+                balance=False,
+            )
+            mean, std, count = compute_frequency_stats(
+                probe,
+                num_samples=int(freq_cfg.get("stats_samples", 2048)),
+                seed=int(freq_cfg.get("stats_seed", 42)),
+            )
+            save_frequency_stats(stats_path, mean, std, count)
+            stats = {"mean": mean, "std": std, "count": count, "source": stats_path}
+            print(f"[frequency] wrote {stats_path}: mean={mean} std={std}")
+
+    import torchvision.transforms as transforms
+    freq_normalize = transforms.Normalize(mean=stats["mean"], std=stats["std"])
+    return cue, freq_normalize
+
+
 def _build_dataset(
     cfg,
     transform,
@@ -159,16 +242,21 @@ def _build_dataset(
     rgb_only=False,
     split="train",
     manipulation=None,
+    exclude_manipulation=None,
+    split_json=None,
+    balance=True,
+    return_paths=False,
 ):
     dataset_cfg = cfg.dataset
     mode = cfg.training_mode
-    if split == "train":
-        split_json = dataset_cfg.split_json
-    else:
-        split_json = dataset_cfg.get("val_split_json", dataset_cfg.split_json)
+    if split_json is None:
+        if split == "train":
+            split_json = dataset_cfg.split_json
+        else:
+            split_json = dataset_cfg.get("val_split_json", dataset_cfg.split_json)
     balance_cfg = dataset_cfg.get("balance")
     balance_aug = None
-    if balance_cfg and split == "train":
+    if balance_cfg and split == "train" and balance:
         balance_aug = get_balance_augmentation()
     dataset = FFppDataset(
         root=dataset_cfg.root,
@@ -182,8 +270,10 @@ def _build_dataset(
         quality=dataset_cfg.get("quality", "c23"),
         manipulation=manipulation or dataset_cfg.get("manipulation", "all"),
         split=split,
-        balance=balance_cfg if split == "train" else None,
+        balance=balance_cfg if split == "train" and balance else None,
         balance_aug=balance_aug,
+        exclude_manipulation=exclude_manipulation,
+        return_paths=return_paths,
     )
     return dataset
 
@@ -266,13 +356,27 @@ def _build_scheduler(optimizer, cfg, start_epoch=0):
     ``optimizer.warmup_epochs=0`` (default) = current behavior, untouched.
     When >0, :func:`_apply_linear_warmup` ramps each group (backbone base LR
     and scaled head LR alike) over the first warmup_epochs epochs; the
-    StepLR keeps stepping every epoch as before. ``start_epoch`` is accepted
-    so callers pass resume state explicitly; the StepLR itself is stateless
-    across resume exactly as before (no new breakage), while warmup keys off
-    the absolute epoch and therefore cannot replay after resume.
+    StepLR keeps stepping every epoch as before. ``start_epoch`` is kept for
+    callers; scheduler state is now restored from the checkpoint (see
+    :func:`_restore_legacy_lr` for checkpoints written before that).
     """
     _ = (cfg, start_epoch)
     return torch.optim.lr_scheduler.StepLR(optimizer, step_size=10, gamma=0.5)
+
+
+def _restore_legacy_lr(optimizer, base_lrs, scheduler, start_epoch,
+                       step_size=10, gamma=0.5):
+    """Reconstruct the absolute StepLR state for pre-fix checkpoints.
+
+    Old checkpoints store the optimizer LR from *before* the end-of-epoch
+    scheduler step and have no scheduler state. On resume the next epoch must
+    use the LR the uninterrupted run would have used, and later decays must
+    still land on absolute epoch multiples of ``step_size``.
+    """
+    scale = gamma ** (start_epoch // step_size)
+    for group, base in zip(optimizer.param_groups, base_lrs):
+        group["lr"] = base * scale
+    scheduler.last_epoch = start_epoch
 
 
 def _build_losses(cfg, stratified=True):
@@ -376,6 +480,33 @@ def evaluate_per_manipulation(model, loaders, device, training_mode):
     return results
 
 
+def evaluate_holdout(model, loader, device, training_mode):
+    """Frame/video metrics on the LOMO hold-out (reported, never selected)."""
+    from evaluation.harness import evaluate_predictions, score_loader_with_paths
+
+    paths, labels, scores = score_loader_with_paths(model, loader, device, training_mode)
+    report = evaluate_predictions(paths, labels, scores, n_bootstrap=0)
+    return report
+
+
+def validate_ema(trainer, model, ema, epoch):
+    """Validate the EMA weights, then restore the raw training weights.
+
+    The raw state is staged on CPU so the GPU peak does not grow by two full
+    model copies.  Cost is one host<->device copy per epoch.
+    """
+    device = next(model.parameters()).device
+    raw_state = {
+        key: value.detach().to("cpu", copy=True)
+        for key, value in model.state_dict().items()
+    }
+    ema.copy_to(model)
+    metrics = trainer.validate(epoch)
+    model.load_state_dict({key: value.to(device) for key, value in raw_state.items()})
+    del raw_state
+    return metrics
+
+
 def _setup_mlflow(cfg):
     if not _MLFLOW_AVAILABLE:
         return
@@ -460,9 +591,9 @@ def train(cfg, resume=None):
     log_interval = training_cfg.get("log_interval", 50)
     mlflow_log_fn = _build_mflow_log_fn()
 
-    transform, normalize, freq_normalize, rgb_only = _build_transforms(cfg)
-
-    freq_cue = None if rgb_only else FrequencyCue(alpha=0.33, mode="highpass")
+    transform, normalize, _legacy_freq_norm, rgb_only = _build_transforms(cfg)
+    freq_cue, freq_normalize = _build_frequency(cfg, transform, rgb_only=rgb_only)
+    holdout = cfg.dataset.get("holdout_manipulation", None)
 
     train_dataset = _build_dataset(
         cfg,
@@ -472,6 +603,7 @@ def train(cfg, resume=None):
         freq_normalize=freq_normalize,
         rgb_only=rgb_only,
         split="train",
+        exclude_manipulation=holdout,
     )
     train_labels = [int(label) for _, label in train_dataset.imgs]
     train_loader = _build_train_loader(train_dataset, train_labels, cfg)
@@ -485,15 +617,54 @@ def train(cfg, resume=None):
         freq_normalize=freq_normalize,
         rgb_only=rgb_only,
         split="test",
+        exclude_manipulation=holdout,
     )
     val_loader = _build_val_loader(val_dataset, cfg)
+
+    holdout_loader = None
+    if holdout:
+        holdout_split_json = cfg.dataset.get("holdout_split_json", None)
+        if not holdout_split_json:
+            val_json = cfg.dataset.get("val_split_json", cfg.dataset.split_json)
+            candidate = os.path.join(os.path.dirname(val_json), "test.json")
+            holdout_split_json = candidate if os.path.isfile(candidate) else val_json
+        holdout_dataset = _build_dataset(
+            cfg,
+            test_augs,
+            normalize,
+            freq_cue,
+            freq_normalize=freq_normalize,
+            rgb_only=rgb_only,
+            split="test",
+            manipulation=holdout,
+            split_json=holdout_split_json,
+            balance=False,
+            return_paths=True,
+        )
+        holdout_loader = DataLoader(
+            holdout_dataset,
+            batch_size=training_cfg.batch_size,
+            shuffle=False,
+            num_workers=training_cfg.get("num_workers", 0),
+            drop_last=False,
+        )
+        print(
+            f"[lomo] hold-out={holdout}: {len(holdout_dataset)} eval frames "
+            f"from {holdout_split_json}; train/val exclude it."
+        )
 
     # Per-manipulation validation reporting (FF++ dataset path only): one
     # loader per forgery type over the same val split, scored with the
     # in-memory model after each epoch.
+    holdout_types = set(resolve_manipulations(holdout)) if holdout else set()
     per_manip_loaders = {}
     if cfg.dataset.get("name", "") == "ffpp":
         for manip in FFPP_MANIPULATIONS:
+            # holdout_types holds canonical names ("Deepfakes"), while the
+            # reporting loop uses short aliases ("DF"); resolve before skipping
+            # so the LOMO fold never leaks into per-manipulation validation.
+            if set(resolve_manipulations(manip)) & holdout_types:
+                continue
             manip_dataset = _build_dataset(
                 cfg,
                 test_augs,
@@ -544,6 +715,11 @@ def train(cfg, resume=None):
         print(
             f"  Resumed from epoch {start_epoch}, best_acc={best_acc:.4f}, best_auc={best_auc:.4f}"
         )
+        if "val_acc" in ckpt and "val_auc" in ckpt:
+            print(
+                f"  Checkpoint epoch metrics: val_acc={ckpt['val_acc']:.4f}, "
+                f"val_auc={ckpt['val_auc']:.4f}"
+            )
 
     trainer_cls = _get_trainer_cls(cfg.training_mode)
     trainer = trainer_cls(
@@ -557,23 +733,107 @@ def train(cfg, resume=None):
         mlflow_log_fn=mlflow_log_fn,
     )
 
+    ema_decay = float(training_cfg.get("ema_decay", 0) or 0)
+    ema = None
+    if ema_decay > 0:
+        ema = ModelEMA(model, decay=ema_decay)
+        trainer.ema = ema
+        print(f"[ema] enabled: decay={ema_decay} (weights kept on {trainer.device})")
+
+    if resume is not None:
+        # ``torch.load(..., map_location="cpu")`` restores the optimizer state
+        # on CPU, while the trainer moves the model (and its gradients) to the
+        # target device. Relocate the restored state before the first step so
+        # Adam never sees CUDA gradients with CPU exp_avg/exp_avg_sq tensors.
+        for state in optimizer.state.values():
+            for key, value in state.items():
+                if torch.is_tensor(value):
+                    state[key] = value.to(trainer.device)
+
+        # Keep MLflow's step axis aligned with the uninterrupted run. Legacy
+        # checkpoints have no global_step; the epoch boundary is a safe
+        # reconstruction (global_step increments once per training batch).
+        trainer.global_step = ckpt.get(
+            "global_step", start_epoch * len(train_loader)
+        )
+        if ckpt.get("scaler") is not None and trainer.scaler is not None:
+            trainer.scaler.load_state_dict(ckpt["scaler"])
+        if ema is not None:
+            if "ema" in ckpt:
+                ema.load_state_dict(ckpt["ema"])
+                ema.updates = int(ckpt.get("ema_updates", ema.updates))
+                print(f"  Restored EMA (updates={ema.updates})")
+            else:
+                print("  WARNING: EMA enabled but checkpoint has no EMA weights; starting fresh")
+
     lr_scheduler = _build_scheduler(optimizer, cfg, start_epoch=start_epoch)
+
+    if resume is not None:
+        if "lr_scheduler" in ckpt:
+            # New checkpoints are written after the end-of-epoch scheduler
+            # step, so this state already describes the resumed epoch.
+            lr_scheduler.load_state_dict(ckpt["lr_scheduler"])
+        else:
+            # Pre-fix checkpoints: rebuild the absolute StepLR phase and LR.
+            _restore_legacy_lr(
+                optimizer, base_lrs, lr_scheduler, start_epoch
+            )
+        print(f"  Resumed LR: {[g['lr'] for g in optimizer.param_groups]}")
 
     early_stopping = EarlyStopping(patience=training_cfg.get("patience", 5), mode="max")
 
     total_epochs = training_cfg.epochs
     device = next(model.parameters()).device
+    selection_metric = training_cfg.get("selection_metric", "val_auc")
+    freq_stats = None
+    if cfg.get("frequency", {}).get("standardize", False) and freq_normalize is not None:
+        # torchvision stores Normalize.mean/std as plain lists; accept both
+        # lists and tensors so this survives a torchvision version change.
+        freq_stats = {
+            "mean": [float(v) for v in freq_normalize.mean],
+            "std": [float(v) for v in freq_normalize.std],
+        }
+
     for epoch in range(start_epoch, total_epochs):
         _apply_linear_warmup(optimizer, base_lrs, epoch, warmup_epochs)
         train_metrics = trainer.train_epoch(epoch)
         val_metrics = trainer.validate(epoch)
-        val_acc = val_metrics["acc"]
-        val_auc = val_metrics["auc"]
+        ema_metrics = None
+        if ema is not None:
+            ema_metrics = validate_ema(trainer, model, ema, epoch)
+        select_metrics = val_metrics
+        if selection_metric == "val_ema_auc" and ema_metrics is not None:
+            select_metrics = ema_metrics
+        val_acc = select_metrics["acc"]
+        val_auc = select_metrics["auc"]
 
         step = trainer.global_step
         if _MLFLOW_AVAILABLE:
             mlflow.log_metrics({f"train/{k}": v for k, v in train_metrics.items()}, step=step)
             mlflow.log_metrics({f"val/{k}": v for k, v in val_metrics.items()}, step=step)
+            if ema_metrics is not None:
+                mlflow.log_metrics(
+                    {f"val_ema/{k}": v for k, v in ema_metrics.items()}, step=step
+                )
+
+        lomo_metrics = None
+        if holdout_loader is not None:
+            lomo_report = evaluate_holdout(model, holdout_loader, device, cfg.training_mode)
+            lomo_metrics = {
+                "frame_auc": lomo_report["frame"]["auc"],
+                "frame_eer": lomo_report["frame"]["eer"],
+                "video_auc": lomo_report["video"]["auc"],
+                "video_eer": lomo_report["video"]["eer"],
+            }
+            if _MLFLOW_AVAILABLE:
+                mlflow.log_metrics(
+                    {f"lomo/{k}": v for k, v in lomo_metrics.items()}, step=step
+                )
+            print(
+                f"LOMO {holdout} {epoch + 1}  |  "
+                f"frame_auc={lomo_metrics['frame_auc']:.4f} "
+                f"video_auc={lomo_metrics['video_auc']:.4f}"
+            )
 
         if per_manip_loaders:
             manip_metrics = evaluate_per_manipulation(
@@ -593,26 +853,48 @@ def train(cfg, resume=None):
 
         print(
             f"Epoch {epoch + 1} summary  |  "
-            f"val_auc={val_auc:.4f} val_acc={val_acc:.4f} "
-            f"val_gap={val_metrics.get('gap', 0.0):.4f}"
+            f"select={selection_metric} val_auc={val_auc:.4f} val_acc={val_acc:.4f} "
+            f"val_gap={select_metrics.get('gap', 0.0):.4f}"
         )
 
-        # Best-checkpoint selection and early stopping key on AUC only;
-        # accuracy/TDR are logged above as secondary metrics.
-        is_best, best_acc, best_auc = update_best(val_metrics, best_acc, best_auc)
+        # Best-checkpoint selection and early stopping key on the configured
+        # AUC only; accuracy/TDR are logged above as secondary metrics.
+        is_best, best_acc, best_auc = update_best(select_metrics, best_acc, best_auc)
+
+        # Step before checkpointing: the saved optimizer LR and scheduler state
+        # then describe the *next* epoch, which is what ``start_epoch`` resumes
+        # into. This keeps StepLR decays on absolute epoch multiples.
+        lr_scheduler.step()
 
         state = {
             "model": model.state_dict(),
             "optimizer": optimizer.state_dict(),
+            "lr_scheduler": lr_scheduler.state_dict(),
+            "scaler": trainer.scaler.state_dict() if trainer.scaler is not None else None,
+            "global_step": trainer.global_step,
             "acc": best_acc,
             "auc": best_auc,
+            "val_acc": val_acc,
+            "val_auc": val_auc,
             "epoch": epoch,
             "training_mode": cfg.training_mode,
             "config": saved_config,
+            "selection_metric": selection_metric,
+            "freq_stats": freq_stats,
         }
+        if ema_metrics is not None:
+            state["val_ema_acc"] = ema_metrics["acc"]
+            state["val_ema_auc"] = ema_metrics["auc"]
+        if lomo_metrics is not None:
+            state["lomo_metrics"] = lomo_metrics
 
         last_path = os.path.join(checkpoint_dir, "last.pth")
-        save_checkpoint(state, last_path)
+        last_state = state
+        if ema is not None:
+            last_state = dict(state)
+            last_state["ema"] = ema.state_dict()
+            last_state["ema_updates"] = ema.updates
+        save_checkpoint(last_state, last_path)
 
         if is_best:
             best_epoch = epoch
@@ -621,6 +903,16 @@ def train(cfg, resume=None):
             save_checkpoint(state, best_path)
             _log_checkpoint(best_path)
             print(f"  New best AUC {best_auc:.4f} (acc {best_acc:.4f}) -> {best_path}")
+            if ema is not None:
+                ema_name = f"best_ema_acc_{best_acc:.3f}_auc_{best_auc:.3f}.pth"
+                ema_path = os.path.join(checkpoint_dir, ema_name)
+                ema_state = dict(state)
+                ema_state["model"] = ema.state_dict()
+                ema_state["ema"] = ema.state_dict()
+                ema_state["ema_updates"] = ema.updates
+                save_checkpoint(ema_state, ema_path)
+                _log_checkpoint(ema_path)
+                print(f"  EMA weights -> {ema_path}")
 
         if (epoch + 1) % save_interval == 0:
             periodic_name = f"epoch_{epoch}_acc_{val_acc:.3f}_auc_{val_auc:.3f}.pth"
@@ -629,7 +921,6 @@ def train(cfg, resume=None):
             _log_checkpoint(periodic_path)
 
         early_stopping(val_auc)
-        lr_scheduler.step()
         if early_stopping.should_stop:
             print(f"\nEarly stopping triggered after epoch {epoch + 1}")
             break

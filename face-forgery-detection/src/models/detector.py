@@ -6,7 +6,7 @@ from models.fusion.mpsm import MPSM
 
 class Detector(nn.Module):
     def __init__(self, backbone, fusion, mode="rfam_core", num_classes=2,
-                 attention_bottleneck_ratio=1):
+                 attention_bottleneck_ratio=1, frequency_stem=None):
         super().__init__()
         self.backbone = backbone
         self.fusion = fusion
@@ -15,6 +15,9 @@ class Detector(nn.Module):
         # bottleneck ablation (see _AttentionBlock). Wired from
         # config `attention.bottleneck_ratio`.
         self.attention_bottleneck_ratio = attention_bottleneck_ratio
+        # Optional learnable SRM-style filter bank on the standardized
+        # frequency residual (opportunity #3).
+        self.frequency_stem = frequency_stem
 
         self.rfam_low = _AttentionBlock(728, bottleneck_ratio=attention_bottleneck_ratio)
         self.rfam_mid = _AttentionBlock(728, bottleneck_ratio=attention_bottleneck_ratio)
@@ -30,16 +33,33 @@ class Detector(nn.Module):
         return 2 * (728 + 728 + 2048)
 
     def _process_dual_stream(self, rgb, freq):
+        if self.frequency_stem is not None:
+            freq = self.frequency_stem(freq)
+        set_stream = getattr(self.backbone, "set_stream", None)
+        if callable(set_stream):
+            set_stream("rgb")
         u1_low = self.backbone.block_1(rgb)
+        if callable(set_stream):
+            set_stream("freq")
         u2_low = self.backbone.block_1(freq)
 
         a1_low, a2_low = self.rfam_low(u1_low, u2_low)
+        if callable(set_stream):
+            set_stream("rgb")
         u1_mid = self.backbone.block_2(u1_low * a1_low)
+        if callable(set_stream):
+            set_stream("freq")
         u2_mid = self.backbone.block_2(u2_low * a2_low)
 
         a1_mid, a2_mid = self.rfam_mid(u1_mid, u2_mid)
+        if callable(set_stream):
+            set_stream("rgb")
         u1_high = self.backbone.block_3(u1_mid * a1_mid)
+        if callable(set_stream):
+            set_stream("freq")
         u2_high = self.backbone.block_3(u2_mid * a2_mid)
+        if callable(set_stream):
+            set_stream("rgb")
 
         a1_high, a2_high = self.rfam_high(u1_high, u2_high)
 

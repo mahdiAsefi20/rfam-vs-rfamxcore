@@ -25,6 +25,10 @@ FOLDS="${FOLDS-DF F2F FS NT}"
 RESUME="${RESUME:-0}"
 ALLOW_CPU="${ALLOW_CPU:-0}"
 
+# Keep the tmux/tee log useful: without this, Python block-buffers stdout when
+# it is piped and progress lines only appear in ~8 KB chunks.
+export PYTHONUNBUFFERED=1
+
 if ! "$PYTHON" -c "import torch, sys; sys.exit(0 if torch.cuda.is_available() else 1)"; then
   if [ "$ALLOW_CPU" != "1" ]; then
     echo "error: $PYTHON has no CUDA device (set ALLOW_CPU=1 to override)" >&2

@@ -67,7 +67,11 @@ training:
   freeze_early_bn_blocks: 0
   num_workers: 4
   patience: 50
-  amp: false
+  # AMP A/B probe (scripts/amp_probe.py, 200 steps, RTX 3060):
+  # 0.864 -> 0.471 s/step (1.84x) and 10.04 -> 5.58 GiB peak allocated.
+  # Weights, EMA, validation and every reported AUC stay fp32; only the
+  # training-step arithmetic changes. All four folds must share this setting.
+  amp: true
   log_interval: 50
   checkpoint_dir: checkpoints/lomo_DF/
   save_interval: 5

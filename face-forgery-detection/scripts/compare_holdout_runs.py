@@ -26,10 +26,10 @@ import numpy as np
 from sklearn.metrics import roc_auc_score
 
 
-def load_report(path):
+def load_report(path, benchmark="lomo_holdout"):
     with open(path) as handle:
         payload = json.load(handle)
-    report = payload["benchmarks"]["lomo_holdout"]
+    report = payload["benchmarks"][benchmark]
     rows = report["predictions"]
     scores = OrderedDict((row["path"], float(row["score"])) for row in rows)
     labels = {row["path"]: int(row["label"]) for row in rows}
@@ -114,15 +114,18 @@ def main():
     parser.add_argument("--name-b", default="b")
     parser.add_argument("--n-bootstrap", type=int, default=2000)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--benchmark", default="lomo_holdout",
+                        help="benchmark key inside the report (lomo_holdout, celebdf_test, ...)")
     parser.add_argument("--out", required=True)
     args = parser.parse_args()
 
-    run_a = load_report(args.a)
-    run_b = load_report(args.b)
+    run_a = load_report(args.a, args.benchmark)
+    run_b = load_report(args.b, args.benchmark)
     paths = list(run_a["scores"])
     if set(paths) != set(run_b["scores"]):
         raise SystemExit("reports do not cover the same frames")
-    if run_a["manipulation"] != run_b["manipulation"]:
+    if (args.benchmark == "lomo_holdout"
+            and run_a["manipulation"] != run_b["manipulation"]):
         raise SystemExit("reports use different hold-out manipulations")
 
     labels = run_a["labels"]
@@ -192,7 +195,7 @@ def main():
     with open(args.out, "w") as handle:
         json.dump(payload, handle, indent=2)
 
-    print(f"hold-out {run_a['manipulation']}: {frame_labels.size} frames, "
+    print(f"{args.benchmark}: {frame_labels.size} frames, "
           f"{video_labels.size} videos")
     print(f"frame AUC  {args.name_a}={run_a['frame_auc']:.4f}  "
           f"{args.name_b}={run_b['frame_auc']:.4f}  "

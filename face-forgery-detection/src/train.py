@@ -26,7 +26,12 @@ from frequency.dct import FrequencyCue
 from losses.composite import LossComposite
 from models.detector import Detector
 from registry import BACKBONES, FUSIONS
-from trainer.common import EarlyStopping, StratifiedBatchSampler, save_checkpoint
+from trainer.common import (
+    EarlyStopping,
+    StratifiedBatchSampler,
+    save_checkpoint,
+    seed_everything,
+)
 from trainer.ema import ModelEMA
 from trainer.rfam_core_trainer import RFAMxCORETrainer
 from trainer.rfam_trainer import RFAMTrainer
@@ -579,6 +584,9 @@ def train(cfg, resume=None):
     # load_config (the CLI path already validates; this is idempotent there).
     validate_config(cfg)
     stratified = is_stratified_sampler(cfg)
+    seed = seed_everything(cfg.training.get("seed", None))
+    if seed is not None:
+        print(f"[seed] global seed={seed}")
 
     _setup_mlflow(cfg)
 
@@ -881,6 +889,7 @@ def train(cfg, resume=None):
             "config": saved_config,
             "selection_metric": selection_metric,
             "freq_stats": freq_stats,
+            "seed": cfg.training.get("seed", None),
         }
         if ema_metrics is not None:
             state["val_ema_acc"] = ema_metrics["acc"]

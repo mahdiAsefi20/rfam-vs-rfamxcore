@@ -1,8 +1,29 @@
 import os
+import random
 from collections import defaultdict
 
+import numpy as np
 import torch
 from torch.utils.data import Sampler
+
+
+def seed_everything(seed):
+    """Seed the global RNGs so a run is repeatable.
+
+    ``None`` keeps the historical unseeded behaviour (every run before Phase C
+    used it). An integer seeds python, numpy, torch, and CUDA, which also fixes
+    the training sampler order because ``StratifiedBatchSampler`` falls back to
+    the global RNG when its own ``seed`` is None.
+    """
+    if seed is None:
+        return None
+    seed = int(seed)
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(seed)
+    return seed
 
 
 class AverageMeter:

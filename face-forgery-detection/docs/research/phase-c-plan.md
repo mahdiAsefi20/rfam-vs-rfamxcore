@@ -282,7 +282,63 @@ which case C3 follows C2.
    references.
 6. The Persian report, with the exploratory-read disclosure.
 
-## 8. Risks
+## 8. C0 results (recorded before C1 starts)
+
+**C0.1 gates, D1.** Mean gate per stream, 96 FF++ validation frames, new
+(`freq_all_12`, selected epoch 13) versus legacy (`rfam_core_focal_all`):
+
+| level | A1 rgb new | A2 freq new | A1 rgb legacy | A2 freq legacy |
+|---|---|---|---|---|
+| low | 0.908 | 0.206 | 0.922 | 0.372 |
+| mid | 0.159 | 0.225 | 0.164 | 0.068 |
+| high | 0.745 | 0.500 | 0.824 | 0.148 |
+
+Mean frequency gate is 0.310 for the new model and 0.196 for legacy, so D1
+passes at its 0.30 threshold, but the margin is carried by mid and high. The
+honest wording is "the frequency stream is measurably less suppressed", not
+"revived". The effective-rank metric is discarded: a random-init control gives
+participation ratio 3.2 (mid) and 3.6 (high) against 1.4 and 1.2 for the trained
+model, so the number reflects structural anisotropy, not learned collapse.
+`outputs/probe_phaseC_sel13.json`, `probe_phaseC_legacy.json`,
+`probe_phaseC_randominit.json`.
+
+**C0.2 correlation, D2.** Over the eight scored epochs of `freq_all_12`,
+Spearman rho between in-domain val AUC and Celeb frame AUC is **+0.214**
+(permutation p=0.621); over the NT fold's three epochs it is **-1.000**
+(p=0.331). D2 fires. Selecting the final checkpoint by val AUC is not
+defensible on either run, and the checkpoint rule becomes a fixed budget plus
+plateau averaging. `outputs/phaseC_selection_correlation.json`.
+
+**C0.3 seeding.** `training.seed` now seeds python, numpy, torch and CUDA and is
+stored in the checkpoint state; `configs/rfam_core_freq_ema.yaml` sets
+`seed: 0`. Covered by `tests/unit/test_training_seed.py`. Every run up to and
+including `freq_all_12` predates this and is unseeded; that stays in the
+disclosure list.
+
+**C0.4 ensemble rule, frozen.** Candidate set declared before reading the
+hold-out, scored on the NT hold-out (280 videos, 8,319 frames):
+
+| candidate | epochs | frame | video |
+|---|---|---|---|
+| val_selected | 8 | 0.6783 | 0.7009 |
+| pair_5_10 | 5, 10 | 0.6901 | 0.7052 |
+| triple_5_8_10 | 5, 8, 10 | 0.6940 | 0.7115 |
+| plateau (tol 0.002) | 2, 5, 8, 10 | **0.6995** | **0.7183** |
+
+Frozen rule: plateau mean, epochs 2/5/8/10. Against the validation-selected
+single checkpoint the delta is **+0.0213 frame [+0.0041, +0.0384]**, p=0.011,
+and **+0.0176 video [-0.0105, +0.0472]**, p=0.237, video-clustered bootstrap.
+The ordering is monotone in the number of members, which argues against a
+single lucky member, but the rule was chosen on this hold-out out of four
+candidates, so the frame gain is optimistic and the video interval still
+straddles zero. `outputs/phaseC_ensemble_rule.json`, probe
+`docs/research/probes/ensemble_rule.py`.
+
+Consequence for C2 and C5: no checkpoint is selected by val AUC. The final model
+is the mean of the plateau's frame scores, and the plateau is defined on the
+run's own validation curve, not on Celeb-DF.
+
+## 9. Risks
 
 | risk | mitigation |
 |---|---|

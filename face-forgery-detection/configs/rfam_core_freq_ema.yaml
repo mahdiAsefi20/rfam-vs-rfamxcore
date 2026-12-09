@@ -84,6 +84,10 @@ training:
   log_interval: 50
   checkpoint_dir: checkpoints/rfam_core_freq_ema/
   save_interval: 5
+  # Global seed for this run. `null` keeps the legacy unseeded behaviour; an
+  # integer seeds python/numpy/torch and the training sampler order, which is
+  # what a multi-seed claim requires (Phase C, C0.3).
+  seed: 0
   # Domain-robust selection: EMA AUC, never Celeb-DF.
   ema_decay: 0.999
   selection_metric: val_ema_auc

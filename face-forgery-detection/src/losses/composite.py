@@ -62,6 +62,11 @@ class LossComposite(nn.Module):
                 weighted = self.loss_weights[name] * loss
                 total = total + weighted
                 loss_dict[name] = loss
+                # Optional per-term breakdown (e.g. a composite consistency
+                # loss exposing `last_terms`), so the mechanism can be checked
+                # per epoch instead of trusting a single scalar.
+                for term_name, term_value in getattr(loss_fn, "last_terms", {}).items():
+                    loss_dict[f"{name}_{term_name}"] = term_value
 
         return total, loss_dict
 

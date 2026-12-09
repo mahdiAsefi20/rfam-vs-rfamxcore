@@ -1,0 +1,86 @@
+# Phase C, item C1: VICReg-style consistency (roadmap opportunity 2 / E5).
+#
+# Identical to configs/rfam_core_freq_ema.yaml except:
+#   - the consistency loss is `consistency_vicreg` instead of `consistency_cos`,
+#     still staged mid/high with the same 0.3/0.7 split and total weight 2.0;
+#   - EMA is off and checkpoint selection is plain validation AUC, because C0
+#     showed EMA hurts transfer and val AUC does not predict hold-out rank
+#     (the plateau-averaging rule from C0.4 is applied at scoring time);
+#   - the run is the NT LOMO fold, so the decision target is the existing
+#     phaseb_NT raw arm (same frequency fix, no EMA).
+training_mode: rfam_core
+backbone:
+  name: xception
+  fc_in_features: 3504
+  separate_stream_bn: true
+attention:
+  name: rfam
+  num_scales: 3
+  bottleneck_ratio: 1
+fusion:
+  name: concat
+frequency:
+  alpha: 0.33
+  mode: highpass
+  signed: true
+  signed_clip: 3.0
+  standardize: true
+  stats_path: configs/frequency_stats.json
+  stats_samples: 2048
+  stats_seed: 42
+  filter_bank: true
+  filter_bank_learnable: true
+loss:
+  - name: focal
+    weight: 1.0
+    gamma: 2.0
+    real_weight: 1.0
+    fake_weight: 1.0
+  - name: consistency_vicreg
+    weight: 2.0
+    levels: staged
+    mid_weight: 0.3
+    high_weight: 0.7
+    # Frozen projection; see src/losses/consistency.py for the scale choice.
+    proj_dim: 128
+    var_weight: 1.0
+    cov_weight: 0.04
+    eps: 0.0001
+    seed: 0
+dataset:
+  name: ffpp
+  root: /mnt/d/Dataset/FF_nys_prep_with_mask/
+  quality: c23
+  manipulation: all
+  split_json: /mnt/d/Dataset/FF_nys_prep_with_mask/split/train.json
+  val_split_json: /mnt/d/Dataset/FF_nys_prep_with_mask/split/val.json
+  balance:
+    real_duplicates: 2
+    fake_keep_ratio: 0.5
+    seed: 42
+augmentation:
+  name: DFDC_selim
+  two_transform: true
+  norm: imagenet
+optimizer:
+  lr: 0.0002
+  weight_decay: 0.00001
+  head_lr_mult: 1.0
+  warmup_epochs: 0
+training:
+  epochs: 12
+  batch_size: 10
+  sampler: stratified
+  accum_steps: 1
+  freeze_early_bn_blocks: 0
+  num_workers: 4
+  patience: 50
+  amp: true
+  log_interval: 50
+  checkpoint_dir: checkpoints/vicreg_NT/
+  save_interval: 5
+  seed: 0
+  ema_decay: 0
+  selection_metric: val_auc
+mlflow:
+  experiment_name: vicreg_NT

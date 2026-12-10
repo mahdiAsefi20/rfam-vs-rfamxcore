@@ -44,7 +44,10 @@ loss:
     # Frozen projection; see src/losses/consistency.py for the scale choice.
     proj_dim: 128
     var_weight: 1.0
-    cov_weight: 0.04
+    # Mean squared off-diagonal correlation above the 1/(n-1) sampling floor.
+    # Not the VICReg sum-over-dim formula: at 20 samples that formula scores
+    # ~6.7 on independent noise and made covariance ~90% of the signal.
+    cov_weight: 1.0
     eps: 0.0001
     seed: 0
 dataset:

@@ -64,10 +64,20 @@ class ConsistencyVICRegLoss(nn.Module):
     computed on L2-normalised projections scaled by ``sqrt(proj_dim)``, so it
     is O(1) and comparable with the cosine loss it replaces.
 
+    Covariance is measured as the mean squared *correlation* off the diagonal,
+    minus its finite-sample floor ``1/(n-1)`` (n = 2 x batch). The usual VICReg
+    formula (sum of squared off-diagonal covariances divided by the projection
+    dimension) is inflated by roughly ``d/(n-1)`` at small batch: at 20 samples
+    and 128 dims even independent noise scores ~6.7, which made the term 20x
+    larger than invariance before any collapse existed. Subtracting the floor
+    leaves only excess correlation, so the term is zero for a genuinely
+    decorrelated representation and grows when dimensions collapse. The raw
+    value is kept in ``last_terms["cov_raw"]`` for comparison.
+
     ``last_terms`` exposes the detached sub-losses for per-epoch logging.
     """
 
-    def __init__(self, proj_dim=128, var_weight=1.0, cov_weight=0.04,
+    def __init__(self, proj_dim=128, var_weight=1.0, cov_weight=1.0,
                  eps=1e-4, seed=0):
         super().__init__()
         self.proj_dim = int(proj_dim)
@@ -110,13 +120,21 @@ class ConsistencyVICRegLoss(nn.Module):
         z = centred / (std.mean().detach() + self.eps)
 
         var = F.relu(1.0 - z.std(dim=0, unbiased=False)).mean()
-        cov = z.T @ z / max(1, z.shape[0] - 1)
-        off_diagonal = cov - torch.diag_embed(torch.diagonal(cov))
-        cov_term = (off_diagonal**2).sum() / self.proj_dim
+        # Correlation is computed on the centred projection itself, not on the
+        # globally rescaled z, so the per-dimension normalisation is consistent.
+        cov = centred.T @ centred / max(1, centred.shape[0] - 1)
+        denom = torch.outer(std, std) + self.eps
+        corr = cov / denom
+        off_diagonal = corr - torch.diag_embed(torch.diagonal(corr))
+        dim = self.proj_dim
+        mean_sq_corr = (off_diagonal**2).sum() / (dim * (dim - 1))
+        floor = 1.0 / max(1, z.shape[0] - 1)
+        cov_term = torch.clamp(mean_sq_corr - floor, min=0.0)
 
         self.last_terms = {
             "inv": inv.detach(),
             "var": var.detach(),
             "cov": cov_term.detach(),
+            "cov_raw": mean_sq_corr.detach(),
         }
         return inv + self.var_weight * var + self.cov_weight * cov_term

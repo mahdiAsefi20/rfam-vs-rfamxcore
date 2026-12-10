@@ -44,6 +44,7 @@ def main():
     ap.add_argument("--frames", type=int, default=10,
                     help="pair count; the loss sees 2x this many samples")
     ap.add_argument("--proj-dim", type=int, default=128)
+    ap.add_argument("--cov-weight", type=float, default=1.0)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
@@ -87,7 +88,8 @@ def main():
         "levels": {},
     }
     n = 2 * args.frames
-    floor = (args.proj_dim - 1) / max(1, n - 1)
+    floor_mean_r2 = 1.0 / max(1, n - 1)
+    floor_sum_over_dim = (args.proj_dim - 1) * floor_mean_r2
 
     for key, name in LEVELS:
         v1 = out[f"{key}_v1"]
@@ -99,7 +101,8 @@ def main():
         total = loss_fn(x1, x2)
         terms = {k: float(v.item()) for k, v in loss_fn.last_terms.items()}
         total.backward()
-        weight = 0.04  # plan default, for the contribution split below
+        weight = args.cov_weight
+        sum_over_dim = terms["cov_raw"] * max(1, args.proj_dim - 1)
         report["levels"][name] = {
             "view_cosine_mean": float(cos.mean().item()),
             "view_cosine_min": float(cos.min().item()),
@@ -109,8 +112,11 @@ def main():
             "total": float(total.item()),
             "grad_norm_v1": float(x1.grad.norm().item()),
             "grad_norm_v2": float(x2.grad.norm().item()),
-            "noise_floor_cov": floor,
-            "cov_over_floor": terms["cov"] / floor if floor else None,
+            "cov_raw_mean_sq_corr": terms["cov_raw"],
+            "cov_sum_over_dim": sum_over_dim,
+            "noise_floor_mean_r2": floor_mean_r2,
+            "noise_floor_sum_over_dim": floor_sum_over_dim,
+            "cov_over_floor": terms["cov_raw"] / floor_mean_r2 if floor_mean_r2 else None,
             "contribution": {
                 "inv": terms["inv"],
                 "var": terms["var"],
@@ -121,11 +127,13 @@ def main():
     with open(args.out, "w") as f:
         json.dump(report, f, indent=2)
 
-    print(f"n_samples={n} proj_dim={args.proj_dim} cov noise floor={floor:.2f}")
+    print(f"n_samples={n} proj_dim={args.proj_dim} "
+          f"mean-r2 floor={floor_mean_r2:.4f} (sum/d floor={floor_sum_over_dim:.2f})")
     for name, r in report["levels"].items():
         print(f"\n{name}: cos={r['view_cosine_mean']:.4f} norm={r['feature_norm_mean']:.2f}")
         print(f"  inv={r['inv']:.4f} var={r['var']:.4f} cov={r['cov']:.3f} "
-              f"({r['cov_over_floor']:.1f}x floor)")
+              f"(raw {r['cov_raw_mean_sq_corr']:.3f}, {r['cov_over_floor']:.1f}x floor)")
+        print(f"  legacy sum/d value {r['cov_sum_over_dim']:.2f}")
         print(f"  weighted contributions: inv={r['contribution']['inv']:.3f} "
               f"var={r['contribution']['var']:.3f} "
               f"cov={r['contribution']['cov_weighted']:.3f}")

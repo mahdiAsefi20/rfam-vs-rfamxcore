@@ -91,6 +91,25 @@ class TestTerms:
         for value in loss_fn.last_terms.values():
             assert value.item() >= 0.0
 
+    def test_independent_noise_scores_at_the_covariance_floor(self):
+        """20 samples, 64 dims: excess correlation must be ~0, not ~d/(n-1)."""
+        generator = torch.Generator().manual_seed(3)
+        v1 = torch.randn(10, 64, generator=generator)
+        v2 = torch.randn(10, 64, generator=generator)
+        loss_fn = ConsistencyVICRegLoss(proj_dim=64)
+        loss_fn(v1, v2)
+        assert loss_fn.last_terms["cov"].item() < 0.05
+        # The raw mean squared correlation sits near the 1/(n-1) floor.
+        assert loss_fn.last_terms["cov_raw"].item() < 0.15
+
+    def test_collapsed_feature_dims_saturate_the_covariance_term(self):
+        """One shared direction across all dims: every correlation is 1."""
+        generator = torch.Generator().manual_seed(4)
+        shared = torch.randn(20, 1, generator=generator).expand(20, 64)
+        loss_fn = ConsistencyVICRegLoss(proj_dim=64)
+        loss_fn(shared[:10], shared[10:])
+        assert loss_fn.last_terms["cov"].item() > 0.9
+
     def test_total_is_the_weighted_sum_of_the_terms(self):
         loss_fn = ConsistencyVICRegLoss(proj_dim=16, var_weight=2.0, cov_weight=0.1)
         v1, v2 = _views()

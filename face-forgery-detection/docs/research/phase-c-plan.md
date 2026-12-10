@@ -164,6 +164,30 @@ Cost ~11 h. Baseline for the decision is the Phase B raw arm
 the same frequency fix and no EMA, so the only difference is the consistency
 objective.
 
+**Pre-launch term measurement and stability guard.** Before launch, the three
+terms were measured on the selected `freq_all_12` checkpoint with the real
+augmentation pairs (`docs/research/probes/probe_vicreg_terms.py`,
+`outputs/probe_vicreg_terms.json`), 20 samples and a 128-d projection:
+
+| level | view cos | inv | var | cov | finite-sample cov floor | cov weighted at 0.04 |
+|---|---|---|---|---|---|---|
+| mid | 0.729 | 0.481 | 0.208 | 138.4 | 6.68 | 5.54 |
+| high | 0.999 | 0.0025 | 0.271 | 163.2 | 6.68 | 6.53 |
+
+The covariance term is 21 to 24 times its finite-sample floor, so it is a real
+collapse signal, not noise, and the plan's fallback ("drop it if it is noise")
+does not apply. At the pre-registered `cov_weight: 0.04` it supplies roughly
+90% of the consistency signal, and the high-level gradient norm is 255 to 286
+against features of norm 0.77. The corrected alternative (mean off-diagonal
+squared correlation minus the `1/(n-1)` floor, weight 1.0) would contribute
+about 1.0, but it cannot be chosen by looking at the NT hold-out, so the
+pre-registered recipe is run and the deviation is not taken on a hunch.
+
+Guard, declared before launch: per-term values are logged every epoch, and if
+the epoch-1 in-domain FF++ validation AUC is below 0.95 (every comparable run
+sits at 0.988 to 0.992) the run is stopped and relaunched with the corrected
+scaling as a disclosed deviation. No hold-out and no Celeb-DF enters this guard.
+
 Scoring, hold-out only:
 
 ```bash

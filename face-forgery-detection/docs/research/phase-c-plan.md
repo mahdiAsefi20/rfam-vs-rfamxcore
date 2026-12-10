@@ -198,6 +198,18 @@ PYTHONPATH=src /home/mahdi/miniconda3/envs/rfam/bin/python src/evaluate.py \
   --n-bootstrap 2000 --save-predictions
 ```
 
+**Scoring rule, declared while the run is still blind.** Two comparisons, both
+against the `phaseb_NT` raw arm, both on the NT hold-out, both before any
+Celeb-DF read:
+
+- Primary (D3): epoch 5 to epoch 5. `vicreg_NT/epoch_4_*` against
+  `phaseb_NT/epoch_4_*`, paired video-clustered bootstrap. Same epoch budget,
+  same frequency recipe, EMA off in both, so the only difference is the
+  consistency objective. D3 is judged on this frame AUC difference.
+- Secondary: the frozen C0.4 rule applied identically to both arms (plateau mean
+  over each arm's own checkpoints). This checks that the verdict is not an
+  artifact of which epoch was saved; it does not override the primary.
+
 Same for `epoch_9_*` (epoch 10). Then D3 with
 `scripts/compare_holdout_runs.py` on the two hold-out JSONs, and one Celeb read
 only if D3 passes (the gain must be visible on the hold-out first, per roadmap

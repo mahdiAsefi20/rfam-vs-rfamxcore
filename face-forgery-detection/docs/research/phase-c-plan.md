@@ -271,9 +271,10 @@ variance rather than forgery evidence.
 
 Disposition: C1 is a documented negative. `consistency_vicreg` is not carried
 into C2; the cosine consistency of the frequency recipe stays. The run was
-allowed to continue past epoch 5 on the owner's instruction, but the primary
-decision is already made and the later checkpoints are only the secondary
-plateau check.
+allowed past epoch 5 on the owner's instruction, then stopped at the decision
+point once the primary and the registered read were in, at epoch 5 of 12. The
+epoch-5 checkpoint and its predictions are kept as the C1 artifact; no later
+checkpoints exist.
 
 Same for `epoch_9_*` (epoch 10). Then D3 with
 `scripts/compare_holdout_runs.py` on the two hold-out JSONs, and one Celeb read

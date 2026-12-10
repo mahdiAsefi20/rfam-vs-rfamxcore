@@ -236,6 +236,45 @@ Celeb-DF read:
   over each arm's own checkpoints). This checks that the verdict is not an
   artifact of which epoch was saved; it does not override the primary.
 
+**C1 result at the pre-registered point (recorded).** Epoch 5, NT hold-out,
+8,319 frames and 280 videos, paired video-clustered bootstrap:
+
+| arm | frame AUC | video AUC |
+|---|---|---|
+| `consistency_vicreg` | 0.6556 | 0.6766 |
+| `phaseb_NT` raw, ep5 | 0.6540 | 0.6709 |
+| difference | **+0.0016** [-0.047, +0.047] | +0.0058 [-0.053, +0.061] |
+
+D3 fails: the primary frame difference is +0.0016, against a required +0.01,
+and its interval straddles zero. The secondary plateau comparison cannot
+rescue it, because the primary is the matched-budget test.
+
+The registered Celeb-DF read (ninth read on a frequency-fixed model,
+report-only) is worse than a null result:
+
+| arm | frame AUC | video AUC |
+|---|---|---|
+| `consistency_vicreg` | 0.5590 | 0.5663 |
+| `phaseb_NT` raw, ep5 | 0.6251 | 0.6580 |
+| difference | **-0.0661** [-0.105, -0.025] | **-0.0917** [-0.145, -0.038] |
+
+Both intervals exclude zero, so this is a real transfer regression, not noise,
+and the score distributions confirm it is not degenerate: on Celeb the model
+separates real from fake by 0.04 in mean score (0.374 vs 0.413) against 0.11
+for the Phase B arm.
+
+In-domain the run is healthy: epoch-5 validation AUC 0.9826, training accuracy
+0.926. The tell is the feature norm, 316 at validation against 9 to 11 for the
+cosine runs, and a 40x larger norm with a compressed real/fake margin on
+Celeb-DF is consistent with the loss rewarding view-invariance and projection
+variance rather than forgery evidence.
+
+Disposition: C1 is a documented negative. `consistency_vicreg` is not carried
+into C2; the cosine consistency of the frequency recipe stays. The run was
+allowed to continue past epoch 5 on the owner's instruction, but the primary
+decision is already made and the later checkpoints are only the secondary
+plateau check.
+
 Same for `epoch_9_*` (epoch 10). Then D3 with
 `scripts/compare_holdout_runs.py` on the two hold-out JSONs, and one Celeb read
 only if D3 passes (the gain must be visible on the hold-out first, per roadmap

@@ -198,6 +198,22 @@ squared off-diagonal correlation minus the `1/(n-1)` floor, with
 0.3/0.7, no warmup, same opt and schedule. The guard stays as declared:
 epoch-1 in-domain FF++ validation AUC below 0.95 stops the run.
 
+**Second attempt: guard outcome, and the epoch-5 Celeb-DF read.** The second
+attempt again dipped at epoch 1 (val AUC 0.8175) and recovered by epoch 2
+(0.9864), which the run reached before the guard was applied. The dip is a
+property of the loss in its first epoch, not a collapse, and the guard's
+epoch-1 threshold is miscalibrated; both attempts would have recovered. The run
+was therefore allowed to continue to the epoch-5 checkpoint on the explicit
+instruction of the project owner, superseding the epoch-1 stop.
+
+One Celeb-DF read is registered here, before it is made: the epoch-5 checkpoint
+(`checkpoints/vicreg_NT/epoch_4_*`) is scored once on Celeb-DF, report-only,
+alongside the pre-registered NT hold-out comparison. It is the ninth read on a
+frequency-fixed model and must be disclosed as such; no checkpoint choice,
+epoch budget, loss weight or recipe change may depend on it. If the epoch-5
+hold-out comparison already fails D3, the Celeb number is context, not a rescue
+attempt.
+
 Scoring, hold-out only:
 
 ```bash

@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>وضعیت پروژه تعمیم‌پذیری تشخیص جعل چهره</title>
+<style>
+  :root {
+    --ink: #1d2129;
+    --muted: #5b6472;
+    --line: #dfe3e8;
+    --bg: #ffffff;
+    --soft: #f6f8fa;
+    --pos: #1a7f37;
+    --pos-bg: #e6f4ea;
+    --neg: #b42318;
+    --neg-bg: #fdecea;
+    --neu: #8a5a00;
+    --neu-bg: #fff4d6;
+    --na: #4b5563;
+    --na-bg: #eef0f3;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "Vazirmatn", "IRANSans", "Sahel", Tahoma, sans-serif;
+    line-height: 1.95;
+    font-size: 15.5px;
+  }
+  main { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+  header { border-bottom: 2px solid var(--ink); padding-bottom: 18px; margin-bottom: 28px; }
+  h1 { font-size: 26px; margin: 0 0 6px; letter-spacing: -0.2px; }
+  .meta { color: var(--muted); font-size: 13.5px; }
+  h2 { font-size: 19px; margin: 38px 0 12px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  h3 { font-size: 16px; margin: 24px 0 8px; }
+  p { margin: 10px 0; }
+  .lead { font-size: 15.5px; }
+  .summary { background: var(--soft); border: 1px solid var(--line); border-radius: 10px; padding: 16px 20px; }
+  .summary ul { margin: 6px 0 0; padding-right: 22px; }
+  .summary li { margin: 4px 0; }
+  table { width: 100%; border-collapse: collapse; margin: 14px 0 6px; font-size: 14px; }
+  caption { text-align: right; color: var(--muted); font-size: 13px; padding: 4px 2px 8px; }
+  th, td { border: 1px solid var(--line); padding: 9px 10px; vertical-align: top; }
+  thead th { background: var(--soft); font-weight: 700; }
+  tbody tr:nth-child(even) td { background: #fbfcfd; }
+  td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .badge { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 700; white-space: nowrap; }
+  .pos { color: var(--pos); background: var(--pos-bg); }
+  .neg { color: var(--neg); background: var(--neg-bg); }
+  .neu { color: var(--neu); background: var(--neu-bg); }
+  .na  { color: var(--na);  background: var(--na-bg); }
+  .note { color: var(--muted); font-size: 13px; }
+  code { background: var(--soft); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; font-size: 12.5px; direction: ltr; display: inline-block; }
+  .callout { border-right: 4px solid var(--neu); background: #fffdf5; padding: 12px 16px; border-radius: 6px; margin: 16px 0; }
+  .callout.neg { border-right-color: var(--neg); background: #fffafa; }
+  footer { margin-top: 48px; border-top: 1px solid var(--line); padding-top: 14px; color: var(--muted); font-size: 12.5px; }
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <h1>تعمیم‌پذیری تشخیص جعل چهره: از فاز A تا امروز</h1>
+  <div class="meta">گزارش وضعیت، ۲۱ آذر ۱۴۰۵ (۱۲ دسامبر ۲۰۲۶) | مبنا: FF++ با کیفیت c23، پروتکل LOMO، Celeb-DF فقط برای گزارش</div>
+</header>
+
+<section class="summary">
+  <p class="lead"><strong>خلاصه در یک نگاه.</strong> یک قاعده انتخاب چک‌پوینت که تا امروز استفاده می‌شد با آزمون رد شد، یک بهبود رایگان در استنتاج به دست آمد، و یک ایده اصلی برای بهبود انتقال (VICReg) با نتیجه منفی بسته شد. بهترین عدد فعلی روی Celeb-DF از مدل داده کامل با اصلاح فرکانس می‌آید: ۰٫۷۵۷۶ فریم و ۰٫۸۳۱۴ ویدیو در epoch 13، که نسبت به بهترین چک‌پوینت legacy در سطح فریم معنادار است و در سطح ویدیو فاصله اطمینانش صفر را در بر می‌گیرد.</p>
+  <ul>
+    <li>قاعده «انتخاب چک‌پوینت با AUC اعتبارسنجی» با داده رد شد (rho = +۰٫۲۱۴، p = ۰٫۶۲).</li>
+    <li>میانگین‌گیری از چک‌پوینت‌های فلات، بدون هیچ آموزش اضافه، در فولد NT حدود +۰٫۰۲۱ فریم داد.</li>
+    <li>VICReg در epoch 5 هیچ سود انتقالی نداد و روی Celeb-DF افت معنادار ۰٫۰۶۶ فریم و ۰٫۰۹۲ ویدیو ساخت.</li>
+  </ul>
+</section>
+
+<h2>جدول ۱. چه چیزی آزموده شد و حکم هر مورد</h2>
+
+<table>
+  <caption>حکم «مثبت» یعنی مداخله انتقال به دامنه دیگر را بهتر کرد یا ابزار لازم برای یک ادعای دفاع‌پذیر را ساخت. حکم «منفی» یعنی مداخله سود نداد یا ضرر داد. خنثی یعنی اثر قابل اتکا نبود.</caption>
+  <thead>
+    <tr>
+      <th style="width:34px">#</th>
+      <th style="width:26%">آزمون</th>
+      <th>نتیجه کلیدی</th>
+      <th style="width:15%">حکم</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td class="num">۱</td>
+      <td>فاز A، فولد DF (نگه‌داشتن DF بیرون)</td>
+      <td>فریم ۰٫۸۸۸۶ و ویدیو ۰٫۹۳۸۷ روی فولد نگه‌داشته‌شده. انتقال به یک جعل دیده‌نشده در این فولد قوی است.</td>
+      <td><span class="badge pos">مثبت</span></td>
+    </tr>
+    <tr>
+      <td class="num">۲</td>
+      <td>فاز A، فولد NT</td>
+      <td>فریم ۰٫۶۷۸۳ و ویدیو ۰٫۷۰۰۹ با چک‌پوینت انتخاب‌شده. بهترین فریم این اجرا ۰٫۶۸۱۸ در epoch 2 بود که قاعده انتخاب آن را رد کرد. انتقال ضعیف است.</td>
+      <td><span class="badge neg">منفی</span></td>
+    </tr>
+    <tr>
+      <td class="num">۳</td>
+      <td>فاز B، بسته اصلاح فرکانس (DCT علامت‌دار، استانداردسازی، BN جدا، بانک SRM)</td>
+      <td>در epoch برابر سود پایدار نداد: در epoch 5 حدود ۰٫۰۲۱ فریم بدتر و در epoch 10 حدود ۰٫۰۰۵ فریم بهتر از فاز A. روی Celeb-DF هم در epoch 5 حدود ۰٫۰۵۳ فریم بدتر بود. اثر به انتخاب epoch وابسته است، نه به بسته.</td>
+      <td><span class="badge neu">خنثی</span></td>
+    </tr>
+    <tr>
+      <td class="num">۴</td>
+      <td>فاز B، میانگین متحرک وزن‌ها (EMA)</td>
+      <td>روی دو هدف مستقل ضرر داد: Celeb-DF حدود ۰٫۰۳۵ فریم و ۰٫۰۴۵ ویدیو، فولد NT حدود ۰٫۰۱۴ فریم. برای انتقال مضر تشخیص داده شد و از اجراهای بعدی حذف شد.</td>
+      <td><span class="badge neg">منفی</span></td>
+    </tr>
+    <tr>
+      <td class="num">۵</td>
+      <td>مدل داده کامل با اصلاح فرکانس، ۲۰ epoch (مدل فعلی)</td>
+      <td>Celeb-DF در epoch 13: فریم ۰٫۷۵۷۶ و ویدیو ۰٫۸۳۱۴. نسبت به بهترین legacy: +۰٫۰۲۸۹ فریم با فاصله اطمینان مثبت، +۰٫۰۲۵۹ ویدیو که فاصله‌اش صفر را در بر می‌گیرد. نسبت به legacy نهایی: +۰٫۰۴۱۶ و +۰٫۰۳۸۶، هر دو معنادار.</td>
+      <td><span class="badge pos">مثبت در فریم</span><br><span class="badge neu">نامشخص در ویدیو</span></td>
+    </tr>
+    <tr>
+      <td class="num">۶</td>
+      <td>C0.1، گیت‌های شاخه فرکانس</td>
+      <td>میانگین گیت فرکانس ۰٫۳۱۰ در برابر ۰٫۱۹۶ در legacy. آستانه D1 (۰٫۳۰) با اختلاف کم پاس شد. رشد از سطح mid و high می‌آید: ۰٫۲۲۵ و ۰٫۵۰۰ در برابر ۰٫۰۶۸ و ۰٫۱۴۸.</td>
+      <td><span class="badge pos">مثبت محدود</span></td>
+    </tr>
+    <tr>
+      <td class="num">۷</td>
+      <td>C0.1، معیار رتبه مؤثر</td>
+      <td>کنترل با وزن‌های تصادفی نشان داد عدد رتبه، ناهمسانگردی ساختاری را می‌سنجد نه فروپاشی یادگرفته. معیار کنار گذاشته شد و به‌عنوان شاهد استفاده نمی‌شود.</td>
+      <td><span class="badge na">باطل</span></td>
+    </tr>
+    <tr>
+      <td class="num">۸</td>
+      <td>C0.2، همبستگی AUC اعتبارسنجی با Celeb-DF</td>
+      <td>روی ۸ چک‌پوینت مدل داده کامل: rho = +۰٫۲۱۴ با p = ۰٫۶۲. روی فولد NT: rho = −۱٫۰ با p = ۰٫۳۳. آستانه D2 فعال شد: انتخاب با AUC اعتبارسنجی دفاع‌پذیر نیست.</td>
+      <td><span class="badge neg">منفی برای قاعده</span></td>
+    </tr>
+    <tr>
+      <td class="num">۹</td>
+      <td>C0.3، دانه‌بندی سراسری</td>
+      <td>پیش از این هیچ seed سراسری وجود نداشت. اکنون seed در پیکربندی، در checkpoint ذخیره می‌شود و تست واحد دارد. اجراهای قدیمی بدون seed هستند و افشا می‌شوند.</td>
+      <td><span class="badge pos">مثبت</span></td>
+    </tr>
+    <tr>
+      <td class="num">۱۰</td>
+      <td>C0.4، میانگین چک‌پوینت‌های فلات روی فولد NT</td>
+      <td>چهار عضو (epoch 2، 5، 8، 10): فریم ۰٫۶۹۹۵ و ویدیو ۰٫۷۱۸۳. نسبت به چک‌پوینت انتخابی اعتبارسنجی: +۰٫۰۲۱۳ فریم با بازه [۰٫۰۰۴۱، ۰٫۰۳۸۴] و p = ۰٫۰۱۱، اما +۰٫۰۱۷۶ ویدیو با بازه‌ای که صفر را در بر می‌گیرد.</td>
+      <td><span class="badge pos">مثبت جزئی</span></td>
+    </tr>
+    <tr>
+      <td class="num">۱۱</td>
+      <td>C1، سازگاری VICReg (invariance + variance + covariance)</td>
+      <td>در epoch 5 روی فولد NT: +۰٫۰۰۱۶ فریم و +۰٫۰۰۵۸ ویدیو، هر دو بی‌معنا. آستانه D3 (+۰٫۰۱ فریم) شکست خورد. روی Celeb-DF: ۰٫۵۵۹۰ فریم و ۰٫۵۶۶۳ ویدیو، یعنی افت معنادار ۰٫۰۶۶۱ و ۰٫۰۹۱۷ نسبت به فاز B. در دامنه، آموزش سالم بود (AUC اعتبارسنجی ۰٫۹۸۲۶) اما نرم ویژگی حدود ۴۰ برابر اجراهای قبلی شد و حاشیه واقعی/جعلی روی Celeb فشرده شد.</td>
+      <td><span class="badge neg">منفی</span></td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>جدول ۲. اعداد پشت حکم‌ها</h2>
+
+<table>
+  <caption>همه اعداد روی همان شکاف داده‌ای گزارش شده‌اند که در ستون «هدف» آمده است. بازه‌ها با bootstrap خوشه‌بندی‌شده روی ویدیو محاسبه شده‌اند.</caption>
+  <thead>
+    <tr>
+      <th>آزمون</th>
+      <th>هدف</th>
+      <th class="num">فریم AUC</th>
+      <th class="num">ویدیو AUC</th>
+      <th class="num">اختلاف و بازه ۹۵٪</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr><td>فاز A، فولد DF</td><td>DF نگه‌داشته‌شده</td><td class="num">۰٫۸۸۸۶</td><td class="num">۰٫۹۳۸۷</td><td class="num">مرجع</td></tr>
+    <tr><td>فاز A، فولد NT</td><td>NT نگه‌داشته‌شده</td><td class="num">۰٫۶۷۸۳</td><td class="num">۰٫۷۰۰۹</td><td class="num">مرجع</td></tr>
+    <tr><td>فاز B، NT، epoch 5</td><td>NT نگه‌داشته‌شده</td><td class="num">۰٫۶۵۴۰</td><td class="num">۰٫۶۷۰۹</td><td class="num">−۰٫۰۲۱۱ فریم نسبت به فاز A در همان epoch</td></tr>
+    <tr><td>فاز B، NT، انتخاب‌شده</td><td>NT نگه‌داشته‌شده</td><td class="num">۰٫۶۷۷۷</td><td class="num">۰٫۶۸۶۶</td><td class="num">مرجع فاز B</td></tr>
+    <tr><td>فاز B، NT، EMA</td><td>NT نگه‌داشته‌شده</td><td class="num">۰٫۶۶۳۲</td><td class="num">۰٫۶۷۸۸</td><td class="num">−۰٫۰۱۴۵ فریم</td></tr>
+    <tr><td>مدل داده کامل، epoch 13</td><td>Celeb-DF</td><td class="num">۰٫۷۵۷۶</td><td class="num">۰٫۸۳۱۴</td><td class="num">+۰٫۰۲۸۹ [+۰٫۰۰۵۷، +۰٫۰۵۳۰] فریم</td></tr>
+    <tr><td>مدل داده کامل، epoch 13</td><td>Celeb-DF</td><td class="num">۰٫۷۵۷۶</td><td class="num">۰٫۸۳۱۴</td><td class="num">+۰٫۰۲۵۹ [−۰٫۰۰۴۵، +۰٫۰۵۷۸] ویدیو</td></tr>
+    <tr><td>legacy، بهترین چک‌پوینت</td><td>Celeb-DF</td><td class="num">۰٫۷۲۸۷</td><td class="num">۰٫۸۰۵۵</td><td class="num">مرجع مقایسه</td></tr>
+    <tr><td>C0.4، میانگین فلات</td><td>NT نگه‌داشته‌شده</td><td class="num">۰٫۶۹۹۵</td><td class="num">۰٫۷۱۸۳</td><td class="num">+۰٫۰۲۱۳ [+۰٫۰۰۴۱، +۰٫۰۳۸۴] فریم</td></tr>
+    <tr><td>C1، VICReg، epoch 5</td><td>NT نگه‌داشته‌شده</td><td class="num">۰٫۶۵۵۶</td><td class="num">۰٫۶۷۶۶</td><td class="num">+۰٫۰۰۱۶ [−۰٫۰۴۷۵، +۰٫۰۴۷۴] فریم</td></tr>
+    <tr><td>C1، VICReg، epoch 5</td><td>Celeb-DF</td><td class="num">۰٫۵۵۹۰</td><td class="num">۰٫۵۶۶۳</td><td class="num">−۰٫۰۶۶۱ [−۰٫۱۰۵۳، −۰٫۰۲۵۳] فریم</td></tr>
+  </tbody>
+</table>
+
+<h2>جدول ۳. چه چیزی هنوز آزموده نشده</h2>
+
+<table>
+  <thead>
+    <tr>
+      <th style="width:26%">مورد</th>
+      <th>وضعیت</th>
+      <th style="width:18%">مانع</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>C2، مدل نهایی دو seed</td>
+      <td>اجرا نشده. این تنها اجرایی است که عدد نهایی گزارش را می‌سازد: دستور پخت فرکانس با cosine، EMA خاموش، دو seed، به‌علاوه قاعده میانگین فلات.</td>
+      <td><span class="badge na">انجام نشده</span></td>
+    </tr>
+    <tr>
+      <td>C3، فولدهای FS و F2F</td>
+      <td>اجرا نشده. تنها DF و NT وجود دارند. جدول چهار فولد و میانگین آن کامل نیست.</td>
+      <td><span class="badge na">انجام نشده</span></td>
+    </tr>
+    <tr>
+      <td>C5، خوانش نهایی Celeb-DF</td>
+      <td>انجام نشده. باید پس از قفل شدن C2 و فقط یک بار انجام شود.</td>
+      <td><span class="badge na">وابسته به C2</span></td>
+    </tr>
+    <tr>
+      <td>C4، بنچمارک دوم (DFDC-P یا DFD)</td>
+      <td>انجام نشده. loader و استخراج فریم این دیتاست‌ها در مخزن وجود ندارد.</td>
+      <td><span class="badge na">خارج از مسیر بحرانی</span></td>
+    </tr>
+    <tr>
+      <td>جداسازی اجزای بسته فرکانس</td>
+      <td>عمداً انجام نشد. تصمیم پروژه این بود که اول سود دستور پخت بررسی شود و تنها در صورت وجود سود، نسبت دادن جزء به جزء انجام شود.</td>
+      <td><span class="badge na">حذف با تصمیم</span></td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>افشاهایی که باید در پایان‌نامه بمانند</h2>
+<div class="callout">
+  <p><strong>تعدد خوانش Celeb-DF.</strong> روی مدل‌های دارای اصلاح فرکانس ۹ خوانش انجام شده است. برای مدل داده کامل، هشت خوانش در epochهای 4، 5، 6، 10، 13، 15، 18 و 20 با بازه فریم ۰٫۷۳۱۷ تا ۰٫۷۵۷۶ ثبت شده و خوانش نهم مربوط به C1 است. همه با امتیاز هر فریم ذخیره شده‌اند. ادعای نهایی فقط بر یک خوانش از پیش ثبت‌شده بنا می‌شود و هیچ انتخاب چک‌پوینت، بودجه epoch یا وزنloss بر پایه این خوانش‌ها انجام نشده است.</p>
+</div>
+<div class="callout">
+  <p><strong>seed و AMP.</strong> همه اجراهای پیش از C0.3 بدون seed سراسری اجرا شده‌اند و بازتولیدپذیر نیستند. همه مقایسه‌های این گزارش با AMP انجام شده‌اند، در حالی که legacy بدون AMP بود؛ وزن‌ها، EMA، اعتبارسنجی و AUCها در fp32 مانده‌اند. این تفاوت باید به‌عنوان یک confound افشا شود. اندازه batch در همه اجراها ۱۰ بوده است.</p>
+</div>
+<div class="callout neg">
+  <p><strong>یک اشتباه اندازه‌گیری که اصلاح شد.</strong> در سنجش اولیه ترم covariance، به‌جای همبستگی، covariances قطری محاسبه شد. چون مقیاس ابعاد ویژگی در سطح high بسیار متفاوت است، عدد بزرگ و گمراه‌کننده شد؛ همان خطایی که معیار رتبه مؤثر را هم باطل کرد. نسخه اصلاح‌شده، میانگین مربع همبستگی غیرقطری منهای کف نمونه‌گیری ۱/(n−1) است. این اصلاح پیش از اجرای دوم ثبت شد.</p>
+</div>
+
+<h2>گام‌های بعدی</h2>
+
+<table>
+  <thead>
+    <tr>
+      <th style="width:20%">گام</th>
+      <th>کار</th>
+      <th class="num" style="width:16%">هزینه</th>
+      <th style="width:18%">پیش‌نیاز</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>C2</td>
+      <td>اجرای دو seed با دستور پخت فرکانس و cosine، EMA خاموش، و اعمال قاعده میانگین فلات در زمان ارزیابی. تصمیم باقی‌مانده: بودجه ۱۵ epoch یا بازگشت به بودجه ۱۲ epoch که پیش‌تر ثبت شده بود.</td>
+      <td class="num">حدود ۳۵ ساعت GPU</td>
+      <td>تصمیم بودجه epoch</td>
+    </tr>
+    <tr>
+      <td>C3</td>
+      <td>اجرای فولدهای FS و F2F با همان دستور پخت. این کار جدول چهار فولد و میانگین آن را کامل می‌کند و عدد Celeb را تغییر نمی‌دهد.</td>
+      <td class="num">حدود ۲۸ ساعت GPU</td>
+      <td>می‌تواند بعد از C2 یا موازی با آن باشد</td>
+    </tr>
+    <tr>
+      <td>C5</td>
+      <td>یک خوانش Celeb-DF از مدل قفل‌شده C2 یا میانگین فلات آن، سپس مقایسه زوجی با سه مرجع legacy موجود روی دیسک.</td>
+      <td class="num">حدود ۱ ساعت</td>
+      <td>پایان C2</td>
+    </tr>
+    <tr>
+      <td>C6</td>
+      <td>بازنویسی گزارش فارسی با محتوای این جدول: دامنه دو فولد فاز A، تغییر AMP، خوانش‌های زودهنگام Celeb-DF، سود درون‌دامنه، نتیجه منفی EMA، شکنندگی انتخاب، نتیجه منفی C1، میانگین چهار فولد و نتیجه نهایی زوجی.</td>
+      <td class="num">حدود ۱ روز بدون GPU</td>
+      <td>پایان C5</td>
+    </tr>
+  </tbody>
+</table>
+
+<h3>دو تصمیمی که پیش از C2 لازم است</h3>
+<p>اول، بودجه epoch: ۱۵ epoch آستانه‌ای است که با مشاهده اوج epoch 13 تعیین شد و باید به‌عنوان بودجه آگاه از آزمون افشا شود؛ گزینه محافظه‌کارانه بازگشت به ۱۲ epoch است که پیش از دیدن آن اوج ثبت شده بود. دوم، ترتیب C2 و C3: اگر حافظه GPU اجازه دهد می‌توانند هم‌زمان اجرا شوند، در غیر این صورت C2 اولویت دارد چون C5 به آن وابسته است.</p>
+
+<footer>
+  <p>فایل‌های پشتیبان: <code>docs/research/phase-c-plan.md</code> برای پیش‌ثبت و نتایج، <code>outputs/lomo_df_phaseA_selected.json</code>، <code>outputs/lomo_nt_phaseA_selected.json</code>، <code>outputs/lomo_nt_phaseB_raw_ep5.json</code>، <code>outputs/phaseC_ensemble_rule.json</code>، <code>outputs/vicreg_nt_ep5.json</code> و <code>outputs/probe_phaseC_sel13.json</code>. گزارش‌های Celeb-DF با پسوند <code>celebdf_*</code> در همان پوشه‌اند.</p>
+  <p>این گزارش فقط وضعیت را ثبت می‌کند. هیچ عدد جدیدی در آن تولید نشده و هیچ تصمیمی بر پایه خوانش‌های Celeb-DF گرفته نشده است.</p>
+</footer>
+
+</main>
+</body>
+</html>

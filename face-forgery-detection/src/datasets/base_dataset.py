@@ -15,7 +15,12 @@ def make_mask(forged_image, source_image, label):
     if label == 0:
         return np.zeros(source_image.shape[:2], dtype=np.float32)
     diff = np.abs(forged_image.astype(np.float32) - source_image.astype(np.float32))
-    gray = 0.299 * diff[:, :, 0] + 0.587 * diff[:, :, 1] + 0.114 * diff[:, :, 2]
+    if diff.ndim == 2:
+        gray = diff
+    elif diff.shape[2] == 1:
+        gray = diff[:, :, 0]
+    else:
+        gray = 0.299 * diff[:, :, 0] + 0.587 * diff[:, :, 1] + 0.114 * diff[:, :, 2]
     normalized = gray / 255.0
     binary_mask = (normalized > 0.15).astype(np.float32)
     return binary_mask
@@ -61,6 +66,8 @@ class BaseDataset(Dataset):
         freq_normalize=None,
         rgb_only=False,
         return_paths=False,
+        return_similarity=False,
+        similarity_patch_size=5,
     ):
         super().__init__()
         self.root = root
@@ -79,6 +86,10 @@ class BaseDataset(Dataset):
         # scores can be aggregated to video level. Training keeps the legacy
         # 3-tuple.
         self.return_paths = bool(return_paths)
+        # MPSM supervision: append the [k*k, k*k] patch-similarity target
+        # (augmentation-aligned to the RGB views) to the rfam_core tuple.
+        self.return_similarity = bool(return_similarity)
+        self.similarity_patch_size = int(similarity_patch_size)
         self.imgs = []
         self._filename_to_path = {}
 
@@ -140,8 +151,27 @@ class BaseDataset(Dataset):
         img_path, _ = self.imgs[idx]
         return Image.open(img_path).convert("RGB")
 
+    def _apply_transform_with_replay(self, image):
+        if self.transform is None:
+            return image, None
+        apply = getattr(self.transform, "apply_with_replay", None)
+        if callable(apply):
+            return apply(image)
+        return self.transform(image), None
+
+    def _augment_like(self, image, replay_info):
+        """Apply the same stochastic draw as the original image to a pair."""
+        if self.transform is None:
+            return image
+        replay_fn = getattr(self.transform, "replay", None)
+        if callable(replay_fn):
+            return replay_fn(image, replay_info)
+        # Deterministic fallbacks (e.g. validation Resize+ToTensor).
+        return self.transform(image)
+
     def _augmented_view(self, image):
-        return self.transform(image) if self.transform else image
+        view, _ = self._apply_transform_with_replay(image)
+        return view
 
     def _joint_augmented_views(self, image, freq_clean):
         """Apply the augmentation to RGB and frequency with identical randomness.
@@ -153,30 +183,33 @@ class BaseDataset(Dataset):
         transform had run once.
         """
         if self.transform is None:
-            return self._clean_tensor(image), freq_clean
+            return self._clean_tensor(image), freq_clean, None
         freq_pil = to_pil_image(freq_clean.detach().cpu().clamp(0.0, 1.0))
         state = _capture_rng_state()
-        rgb_view = self.transform(image)
+        rgb_view, replays = self._apply_transform_with_replay(image)
         _restore_rng_state(state)
         freq_view = self.transform(freq_pil)
-        return rgb_view, freq_view
+        return rgb_view, freq_view, replays
 
-    def _dual_stream_views(self, image):
+    def _dual_stream_views(self, image, return_meta=False):
         """Return the (rgb, freq) views honoring rgb_only / cue configuration.
 
         Return-tuple conventions per training mode are unchanged; only how the
-        two streams are built differs.
+        two streams are built differs. With ``return_meta=True`` also returns
+        the pre-normalization augmented RGB view(s) and the augmentation replay
+        state so an MPSM target can be aligned to them.
         """
         if self.rgb_only:
-            rgb_view = self._augmented_view(image)
+            rgb_view, replays = self._apply_transform_with_replay(image)
+            raw_rgb_view = rgb_view
             rgb = self._apply_normalize(rgb_view)
-            return rgb, self._clone_view(rgb)
-        if self.freq_cue is None:
-            rgb_view = self._augmented_view(image)
+            freq = self._clone_view(rgb)
+        elif self.freq_cue is None:
+            rgb_view, replays = self._apply_transform_with_replay(image)
+            raw_rgb_view = rgb_view
             rgb = self._apply_normalize(rgb_view)
             freq = self._apply_normalize(rgb_view)
-            return rgb, freq
-        if getattr(self.freq_cue, "signed", False):
+        elif getattr(self.freq_cue, "signed", False):
             # Signed residual: run the cue on the already-augmented [0, 1]
             # view. The old path round-trips the cue through PIL to replay the
             # augmentation, which would clamp the residual back to [0, 1] and
@@ -184,17 +217,93 @@ class BaseDataset(Dataset):
             # (DCT on the augmented image, before normalization). Both streams
             # are spatially identical by construction, so no RNG replay is
             # needed.
-            rgb_view = self._augmented_view(image)
+            rgb_view, replays = self._apply_transform_with_replay(image)
+            raw_rgb_view = rgb_view
             freq_view = self.freq_cue(rgb_view)
             rgb = self._apply_normalize(rgb_view)
             freq = self._apply_freq_normalize(freq_view)
-            return rgb, freq
-        clean = self._clean_tensor(image)
-        freq_clean = self.freq_cue(clean)
-        rgb_view, freq_view = self._joint_augmented_views(image, freq_clean)
-        rgb = self._apply_normalize(rgb_view)
-        freq = self._apply_freq_normalize(freq_view)
+        else:
+            clean = self._clean_tensor(image)
+            freq_clean = self.freq_cue(clean)
+            rgb_view, freq_view, replays = self._joint_augmented_views(image, freq_clean)
+            raw_rgb_view = rgb_view
+            rgb = self._apply_normalize(rgb_view)
+            freq = self._apply_freq_normalize(freq_view)
+        if return_meta:
+            return rgb, freq, raw_rgb_view, replays
         return rgb, freq
+
+    @staticmethod
+    def _view_to_mask_array(view):
+        """Convert an augmented image view to HWC float32 in [0, 255]."""
+        if isinstance(view, Image.Image):
+            return np.asarray(view).astype(np.float32)
+        if isinstance(view, torch.Tensor):
+            t = view.detach().cpu()
+            if t.ndim == 3 and t.shape[0] in (1, 3):
+                t = t.permute(1, 2, 0)
+            arr = t.numpy()
+            if arr.dtype == np.uint8 or np.issubdtype(arr.dtype, np.integer):
+                return arr.astype(np.float32)
+            return np.clip(arr, 0.0, 1.0).astype(np.float32) * 255.0
+        arr = np.asarray(view)
+        if np.issubdtype(arr.dtype, np.floating):
+            if arr.size and float(np.nanmax(arr)) <= 1.0:
+                arr = np.clip(arr, 0.0, 1.0) * 255.0
+            return arr.astype(np.float32)
+        return arr.astype(np.float32)
+
+    def _similarity_target(self, img_path, label, image, raw_rgb_view, replays):
+        """Patch-similarity target aligned with the augmented RGB view(s).
+
+        Real samples have an all-zero forgery mask, so the similarity map is
+        all ones and no pair image is loaded. For fake samples the real source
+        frame is resized to the forged frame and re-augmented with the exact
+        replay state of the RGB pipeline before the mask is computed.
+        """
+        k = self.similarity_patch_size
+        views = list(raw_rgb_view) if isinstance(raw_rgb_view, (list, tuple)) else [
+            raw_rgb_view
+        ]
+
+        def _ones():
+            ones = torch.ones(k * k, k * k, dtype=torch.float32)
+            if len(views) == 1:
+                return ones
+            return torch.stack([ones.clone() for _ in range(len(views))], dim=0)
+
+        if label == 0:
+            return _ones()
+        pair_path = self._find_pair(img_path, label)
+        if pair_path is None:
+            return _ones()
+        pair_img = Image.open(pair_path).convert("RGB")
+        if image.size != pair_img.size:
+            pair_img = pair_img.resize(image.size, Image.BILINEAR)
+        pair_views_struct = self._augment_like(pair_img, replays)
+        pair_views = list(pair_views_struct) if isinstance(
+            pair_views_struct, (list, tuple)
+        ) else [pair_views_struct]
+        if len(pair_views) != len(views):
+            raise ValueError(
+                f"Replay produced {len(pair_views)} pair views for "
+                f"{len(views)} forged views"
+            )
+        sims = []
+        for forged_view, source_view in zip(views, pair_views):
+            forged_arr = self._view_to_mask_array(forged_view)
+            source_arr = self._view_to_mask_array(source_view)
+            if forged_arr.shape[:2] != source_arr.shape[:2]:
+                raise ValueError(
+                    f"Replayed pair spatial size {source_arr.shape[:2]} does not "
+                    f"match forged view {forged_arr.shape[:2]}"
+                )
+            mask = make_mask(forged_arr, source_arr, label=1)
+            sim = make_similarity_map(mask, k)
+            sims.append(torch.from_numpy(sim).float())
+        if len(sims) == 1:
+            return sims[0]
+        return torch.stack(sims, dim=0)
 
     def __getitem__(self, idx):
         img_path, label = self.imgs[idx]
@@ -218,6 +327,17 @@ class BaseDataset(Dataset):
             rgb, freq = self._dual_stream_views(image)
 
             return rgb, freq, float(label), sim_tensor, img_path
+
+        if self.return_similarity:
+            rgb, freq, raw_rgb_view, replays = self._dual_stream_views(
+                image, return_meta=True
+            )
+            gt_sim = self._similarity_target(
+                img_path, label, image, raw_rgb_view, replays
+            )
+            if self.return_paths:
+                return rgb, freq, float(label), gt_sim, img_path
+            return rgb, freq, float(label), gt_sim
 
         rgb, freq = self._dual_stream_views(image)
 

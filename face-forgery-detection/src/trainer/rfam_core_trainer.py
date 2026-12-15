@@ -166,17 +166,45 @@ class RFAMxCORETrainer:
         return isinstance(batch[0], (list, tuple))
 
     def _process_batch(self, batch):
-        rgb, freq, label = batch
+        if len(batch) == 3:
+            rgb, freq, label = batch
+            gt_sim = None
+        else:
+            rgb, freq, label, gt_sim = batch[:4]
         doubled = self._is_doubled_batch(batch)
         if doubled:
             # Doubled TwoTransform batch: concatenation of two equal view
             # halves, hence even by construction.
+            n_views = len(rgb) if isinstance(rgb, (list, tuple)) else 2
             rgb = torch.cat(rgb, dim=0)
             freq = torch.cat(freq, dim=0)
             label = torch.cat([label, label], dim=0)
+            if gt_sim is not None:
+                if torch.is_tensor(gt_sim) and gt_sim.dim() == 4:
+                    # Collated [B, V, k, k] -> [V*B, k, k] in view-major order
+                    # to match torch.cat over the two view halves.
+                    gt_sim = gt_sim.permute(1, 0, 2, 3).reshape(
+                        -1, gt_sim.shape[-2], gt_sim.shape[-1]
+                    )
+                    if gt_sim.shape[0] != n_views * label.shape[0] // 2:
+                        raise ValueError(
+                            f"Similarity target has {gt_sim.shape[0]} rows for "
+                            f"{n_views * (label.shape[0] // 2)} doubled views"
+                        )
+                elif torch.is_tensor(gt_sim) and gt_sim.dim() == 3:
+                    # Single target shared by both views.
+                    gt_sim = torch.cat([gt_sim, gt_sim], dim=0)
+                else:
+                    raise ValueError(
+                        "Unsupported similarity target batch type/shape for "
+                        f"doubled views: {type(gt_sim)}"
+                    )
         rgb = rgb.to(self.device)
         freq = freq.to(self.device)
         label = label.to(self.device).long()
+        if gt_sim is not None:
+            gt_sim = gt_sim.to(self.device)
+            return rgb, freq, label, gt_sim
         return rgb, freq, label
 
     def _log_step(self, meters, loss_dict, batch_idx, num_batches, epoch, start):
@@ -229,7 +257,12 @@ class RFAMxCORETrainer:
         self.optimizer.zero_grad()
         for batch_idx, batch in enumerate(self.train_loader):
             doubled = self._is_doubled_batch(batch)
-            rgb, freq, label = self._process_batch(batch)
+            processed = self._process_batch(batch)
+            if len(processed) == 4:
+                rgb, freq, label, gt_sim = processed
+            else:
+                rgb, freq, label = processed
+                gt_sim = None
             n = label.size(0)
 
             is_step = ((batch_idx + 1) % accum == 0) or (batch_idx + 1 == num_batches)
@@ -237,6 +270,8 @@ class RFAMxCORETrainer:
             if self.amp_enabled:
                 with torch.amp.autocast(device_type=self.device.type):
                     model_out = self.model(rgb, freq, doubled=doubled)
+                    if gt_sim is not None:
+                        model_out["gt_sim"] = gt_sim
                     total_loss, loss_dict = self.loss_composite(model_out, label)
                 # Scale by 1/accum so the accumulated gradient matches the
                 # large-batch mean; meters still log the unscaled loss.
@@ -249,6 +284,8 @@ class RFAMxCORETrainer:
                         self.ema.update(self.model)
             else:
                 model_out = self.model(rgb, freq, doubled=doubled)
+                if gt_sim is not None:
+                    model_out["gt_sim"] = gt_sim
                 total_loss, loss_dict = self.loss_composite(model_out, label)
                 (total_loss / accum).backward()
                 if is_step:
@@ -314,10 +351,17 @@ class RFAMxCORETrainer:
         with torch.no_grad():
             for batch in self.val_loader:
                 doubled = self._is_doubled_batch(batch)
-                rgb, freq, label = self._process_batch(batch)
+                processed = self._process_batch(batch)
+                if len(processed) == 4:
+                    rgb, freq, label, gt_sim = processed
+                else:
+                    rgb, freq, label = processed
+                    gt_sim = None
                 n = label.size(0)
 
                 model_out = self.model(rgb, freq, doubled=doubled)
+                if gt_sim is not None:
+                    model_out["gt_sim"] = gt_sim
                 total_loss, loss_dict = self.loss_composite(model_out, label, training=False)
 
                 logits = model_out["logits"].detach().cpu().numpy()

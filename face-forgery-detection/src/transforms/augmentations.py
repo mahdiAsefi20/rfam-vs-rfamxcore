@@ -21,19 +21,59 @@ class _AlbumentationsAug:
     """Adapts an albumentations Compose to the repo's PIL/numpy-in, tensor-out convention.
 
     Keeps the ``transforms.Compose``-style single-callable contract so
-    ``TwoTransform`` and the datasets work unchanged.
+    ``TwoTransform`` and the datasets work unchanged. The underlying compose is
+    an ``A.ReplayCompose`` so the exact stochastic draw applied to an image can
+    be replayed on its paired image (needed for augmentation-aligned MPSM
+    similarity targets).
     """
 
     def __init__(self, compose):
-        self.compose = compose
+        import copy
 
-    def __call__(self, x):
+        self.compose = compose
+        # The public ``compose`` stays the plain A.Compose so callers/tests can
+        # inspect or reuse its stages; runtime calls use a deep-copied
+        # ReplayCompose so transforms are not left in deterministic-replay mode.
+        if isinstance(compose, A.ReplayCompose):
+            self._runtime_compose = compose
+        elif isinstance(compose, A.Compose) and hasattr(compose, "transforms"):
+            self._runtime_compose = A.ReplayCompose(
+                copy.deepcopy(list(compose.transforms))
+            )
+        else:
+            self._runtime_compose = compose
+
+    @staticmethod
+    def _to_input(x):
         if isinstance(x, Image.Image):
-            x = np.asarray(x)
-        tensor = self.compose(image=x)["image"]
+            return np.asarray(x)
+        return x
+
+    @staticmethod
+    def _to_tensor(result):
+        tensor = result["image"] if isinstance(result, dict) else result
         if tensor.dtype == torch.uint8:
             tensor = tensor.float().div_(255.0)
         return tensor
+
+    def __call__(self, x):
+        out = self._runtime_compose(image=self._to_input(x))
+        return self._to_tensor(out)
+
+    def apply_with_replay(self, x):
+        out = self._runtime_compose(image=self._to_input(x))
+        replay = out.get("replay") if isinstance(out, dict) else None
+        return self._to_tensor(out), replay
+
+    def replay(self, x, replay_info):
+        if replay_info is None:
+            return self(x)
+        out = A.ReplayCompose.replay(replay_info, image=self._to_input(x))
+        return self._to_tensor(out)
+
+    @property
+    def replay_compose(self):
+        return self._runtime_compose
 
 
 def _dfdc_selim_pipeline(image_size, mean, std, include_normalize):

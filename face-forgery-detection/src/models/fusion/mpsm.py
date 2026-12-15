@@ -9,6 +9,31 @@ class MPSM:
     def __init__(self, k=5):
         self.k = k
 
+    @staticmethod
+    def _pooled(streams_subset):
+        """Same per-level pooling as ConcatFusion so consistency losses see
+        the same mid/high feature slices regardless of the fusion head."""
+        weighted = [feat * attn for feat, attn in streams_subset]
+        target_h = max(w.shape[-2] for w in weighted)
+        target_w = max(w.shape[-1] for w in weighted)
+        pooled = []
+        for w in weighted:
+            if w.shape[-2] != target_h or w.shape[-1] != target_w:
+                size = (target_h, target_w)
+                w = F.interpolate(w, size=size, mode="bilinear", align_corners=False)
+            pooled.append(w.mean(dim=[-2, -1]))
+        return torch.cat(pooled, dim=1)
+
+    def compute_levels(self, fused_streams):
+        """Pooled mid/high level features for the consistency losses."""
+        if len(fused_streams) == 6:
+            return {
+                "low": self._pooled(fused_streams[0:2]),
+                "mid": self._pooled(fused_streams[2:4]),
+                "high": self._pooled(fused_streams[4:6]),
+            }
+        return {"high": self.compute(fused_streams).flatten(1)}
+
     def compute(self, fused_streams):
         """Compute the paper's multi-scale patch similarity map (RFAM Eq. 6-10).
 

@@ -251,6 +251,8 @@ def _build_dataset(
     split_json=None,
     balance=True,
     return_paths=False,
+    return_similarity=False,
+    similarity_patch_size=5,
 ):
     dataset_cfg = cfg.dataset
     mode = cfg.training_mode
@@ -279,6 +281,8 @@ def _build_dataset(
         balance_aug=balance_aug,
         exclude_manipulation=exclude_manipulation,
         return_paths=return_paths,
+        return_similarity=return_similarity,
+        similarity_patch_size=similarity_patch_size,
     )
     return dataset
 
@@ -602,6 +606,12 @@ def train(cfg, resume=None):
     transform, normalize, _legacy_freq_norm, rgb_only = _build_transforms(cfg)
     freq_cue, freq_normalize = _build_frequency(cfg, transform, rgb_only=rgb_only)
     holdout = cfg.dataset.get("holdout_manipulation", None)
+    fusion_cfg = cfg.get("fusion", {}) or {}
+    use_similarity = (
+        fusion_cfg.get("name", "concat") == "mpsm"
+        and cfg.training_mode == "rfam_core"
+    )
+    similarity_patch_size = int(fusion_cfg.get("patch_size", 5) or 5)
 
     train_dataset = _build_dataset(
         cfg,
@@ -612,6 +622,8 @@ def train(cfg, resume=None):
         rgb_only=rgb_only,
         split="train",
         exclude_manipulation=holdout,
+        return_similarity=use_similarity,
+        similarity_patch_size=similarity_patch_size,
     )
     train_labels = [int(label) for _, label in train_dataset.imgs]
     train_loader = _build_train_loader(train_dataset, train_labels, cfg)
@@ -626,6 +638,8 @@ def train(cfg, resume=None):
         rgb_only=rgb_only,
         split="test",
         exclude_manipulation=holdout,
+        return_similarity=use_similarity,
+        similarity_patch_size=similarity_patch_size,
     )
     val_loader = _build_val_loader(val_dataset, cfg)
 

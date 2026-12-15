@@ -1,0 +1,86 @@
+# Roadmap opportunity #7 (MPSM) on the frequency-revived RFAMxCORE recipe.
+#
+# Adds the paper's multi-scale patch similarity map head (MPSM, k=5) and its
+# similarity_mse supervision on top of the frequency-fixed model:
+#   - fusion mpsm replaces concat in the classification head; the mid/high
+#     pooled level features stay available for the consistency loss;
+#   - similarity_mse weight is 5.0 (half the legacy rfam.yaml weight of 10.0)
+#     because the frequency-revived features are already well-scaled and the
+#     reference weight was never tuned on rfam_core;
+#   - EMA is off and checkpoint selection is val_auc, as fixed in Phase C;
+#   - the decision run is the NT LOMO fold, launch with:
+#       python src/train.py --config configs/rfam_core_freq_mpsm.yaml \
+#         dataset.holdout_manipulation=NT
+training_mode: rfam_core
+backbone:
+  name: xception
+  fc_in_features: 3504
+  separate_stream_bn: true
+attention:
+  name: rfam
+  num_scales: 3
+  bottleneck_ratio: 1
+fusion:
+  name: mpsm
+  patch_size: 5
+frequency:
+  alpha: 0.33
+  mode: highpass
+  signed: true
+  signed_clip: 3.0
+  standardize: true
+  stats_path: configs/frequency_stats.json
+  stats_samples: 2048
+  stats_seed: 42
+  filter_bank: true
+  filter_bank_learnable: true
+loss:
+  - name: focal
+    weight: 1.0
+    gamma: 2.0
+    real_weight: 1.0
+    fake_weight: 1.0
+  - name: similarity_mse
+    weight: 5.0
+  - name: consistency_cos
+    weight: 2.0
+    levels: high
+    mid_weight: 0.3
+    high_weight: 0.7
+dataset:
+  name: ffpp
+  root: /mnt/d/Dataset/FF_nys_prep_with_mask/
+  quality: c23
+  manipulation: all
+  split_json: /mnt/d/Dataset/FF_nys_prep_with_mask/split/train.json
+  val_split_json: /mnt/d/Dataset/FF_nys_prep_with_mask/split/val.json
+  balance:
+    real_duplicates: 2
+    fake_keep_ratio: 0.5
+    seed: 42
+augmentation:
+  name: DFDC_selim
+  two_transform: true
+  norm: imagenet
+optimizer:
+  lr: 0.0002
+  weight_decay: 0.00001
+  head_lr_mult: 1.0
+  warmup_epochs: 0
+training:
+  epochs: 12
+  batch_size: 10
+  sampler: stratified
+  accum_steps: 1
+  freeze_early_bn_blocks: 0
+  num_workers: 4
+  patience: 50
+  amp: true
+  log_interval: 50
+  checkpoint_dir: checkpoints/mpsm_NT/
+  save_interval: 5
+  seed: 0
+  ema_decay: 0
+  selection_metric: val_auc
+mlflow:
+  experiment_name: mpsm_NT

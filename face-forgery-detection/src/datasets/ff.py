@@ -58,6 +58,8 @@ class FFppDataset(BaseDataset):
         rgb_only=False,
         exclude_manipulation=None,
         return_paths=False,
+        return_similarity=False,
+        similarity_patch_size=5,
     ):
         super().__init__(
             root=root,
@@ -70,6 +72,8 @@ class FFppDataset(BaseDataset):
             freq_normalize=freq_normalize,
             rgb_only=rgb_only,
             return_paths=return_paths,
+            return_similarity=return_similarity,
+            similarity_patch_size=similarity_patch_size,
         )
         self.manipulation = manipulation
         #: LOMO hold-out: this forgery type is removed from the requested set.

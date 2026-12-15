@@ -99,7 +99,16 @@ class Detector(nn.Module):
 
     def forward_rfam_core(self, rgb, freq, doubled=True):
         streams = self._process_dual_stream(rgb, freq)
-        feat = self.fusion.compute(streams)
+        raw = self.fusion.compute(streams)
+        is_mpsm = isinstance(self.fusion, MPSM)
+        if is_mpsm:
+            # MPSM returns the [B, k*k, k*k] patch-similarity map; the linear
+            # head consumes its flattened vector (paper-faithful MPSM head).
+            pred_sim_full = raw
+            feat = raw.flatten(1)
+        else:
+            pred_sim_full = None
+            feat = raw
         levels = self._level_features(streams)
         feat_mid = levels.get("mid", None)
         feat_high = levels.get("high", None)
@@ -111,6 +120,8 @@ class Detector(nn.Module):
             # the same rule so high-only consistency is also trivially 0.
             logits = self.head(feat)
             out = {"logits": logits, "feat_v1": feat, "feat_v2": feat}
+            if pred_sim_full is not None:
+                out["pred_sim"] = pred_sim_full
             if feat_mid is not None:
                 out["feat_mid_v1"] = feat_mid
                 out["feat_mid_v2"] = feat_mid
@@ -125,6 +136,8 @@ class Detector(nn.Module):
         # (doubled=False) above never truncates — one logit row per input.
         assert even_size % 2 == 0
         feat = feat[:even_size]
+        if pred_sim_full is not None:
+            pred_sim_full = pred_sim_full[:even_size]
         if feat_mid is not None:
             feat_mid = feat_mid[:even_size]
         if feat_high is not None:
@@ -134,6 +147,8 @@ class Detector(nn.Module):
         feat_v1 = feat[:split]
         feat_v2 = feat[split:]
         out = {"logits": logits, "feat_v1": feat_v1, "feat_v2": feat_v2}
+        if pred_sim_full is not None:
+            out["pred_sim"] = pred_sim_full
         if feat_mid is not None:
             out["feat_mid_v1"] = feat_mid[:split]
             out["feat_mid_v2"] = feat_mid[split:]

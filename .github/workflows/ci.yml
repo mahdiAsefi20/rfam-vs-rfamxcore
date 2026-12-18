@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Install CPU PyTorch
+        run: |
+          python -m pip install --upgrade pip
+          pip install --index-url https://download.pytorch.org/whl/cpu torch torchvision
+
+      - name: Install project with dev dependencies
+        run: pip install -e ".[dev]"
+
+      - name: Run tests
+        run: |
+          # Two tests build CUDA tensors directly and need a GPU-enabled PyTorch;
+          # GitHub's CPU runners cannot run them. All other tests run on CPU.
+          python -m pytest -q \
+            --deselect tests/unit/test_auc_checkpointing.py::TestScoreAndPerManipulation::test_score_loader_and_per_manipulation \
+            --deselect tests/unit/test_auc_checkpointing.py::TestScoreAndPerManipulation::test_score_loader_rfam_mode
+
+      - name: Type check
+        run: mypy src

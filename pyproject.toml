@@ -2,24 +2,45 @@
 name = "face-forgery-detection"
 version = "0.1.0"
 description = "Unified modular deepfake detection with RFAM and RFAMxCORE"
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "Mahdi Asefi" }]
+keywords = ["deepfake-detection", "face-forgery-detection", "pytorch", "frequency-analysis", "xception"]
 requires-python = ">=3.9"
+classifiers = [
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
 dependencies = [
     "omegaconf>=2.3",
     "pyyaml>=6.0",
     "numpy>=1.24",
     "scipy>=1.10",
     "torch>=2.0",
+    "torchvision>=0.15",
+    "Pillow>=9.0",
+    "opencv-python-headless>=4.8",
+    "scikit-learn>=1.2",
+    "pandas>=2.0",
     "albumentations>=2.0.8",
 ]
 
 [project.optional-dependencies]
 timm = ["timm>=1.0"]
+preprocess = ["facenet-pytorch>=2.5", "opencv-python-headless>=4.8", "tqdm>=4.65"]
+visualization = ["matplotlib>=3.7"]
 dev = [
     "pytest>=7.0",
     "ruff>=0.1",
     "mypy>=1.0",
-    "face-forgery-detection[timm]",
+    "timm>=1.0",
 ]
+
+[project.urls]
+Homepage = "https://github.com/mahdiAsefi20/rfam-vs-rfamxcore"
+Repository = "https://github.com/mahdiAsefi20/rfam-vs-rfamxcore"
+Issues = "https://github.com/mahdiAsefi20/rfam-vs-rfamxcore/issues"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -1,0 +1,27 @@
+cff-version: 1.2.0
+message: "If you use this code or the accompanying results, please cite this repository."
+title: "Face Forgery Detection: RFAM vs RFAMxCORE"
+abstract: >-
+  Modular PyTorch implementation of dual-stream (RGB + DCT frequency) Xception
+  face-forgery detectors comparing RFAM patch-similarity supervision with
+  RFAMxCORE cross-view consistency regularization, including a reproducible
+  configuration, training, evaluation, and diagnostic suite.
+type: software
+authors:
+  - family-names: Asefi
+    given-names: Mahdi
+    alias: mahdiAsefi20
+repository-code: "https://github.com/mahdiAsefi20/rfam-vs-rfamxcore"
+url: "https://github.com/mahdiAsefi20/rfam-vs-rfamxcore"
+license: MIT
+version: 0.1.0
+date-released: 2026-12-18
+keywords:
+  - deepfake detection
+  - face forgery detection
+  - frequency analysis
+  - Xception
+  - RFAM
+  - RFAMxCORE
+  - PyTorch
+  - computer vision

@@ -139,25 +139,6 @@ on CPU runners. The remaining suite passes on CPU.
 `src/config.py::validate_config` fails fast on incompatible combinations (for example, RFAMxCORE
 without `augmentation.two_transform: true`).
 
-## Research and thesis artifacts
-
-- [docs/RESEARCH_STATUS.md](docs/RESEARCH_STATUS.md) — English summary of the protocol, results,
-  negative results, and open items.
-- [docs/research/phase-c-plan.md](docs/research/phase-c-plan.md) — pre-registered Phase C plan and
-  decision thresholds.
-- [docs/research/celebdf-minimal-change.md](docs/research/celebdf-minimal-change.md) — analysis of
-  the consistency term and the cross-dataset gap.
-- [docs/research/mpsm-preregistration.md](docs/research/mpsm-preregistration.md) — MPSM
-  pre-registration notes.
-- [docs/PRD-unified-modular-project.md](docs/PRD-unified-modular-project.md) — product
-  requirements for the unified modular rewrite.
-- [report_rfam_core_audit_fa.html](report_rfam_core_audit_fa.html) and
-  [docs/research/phase-c-status-fa.html](docs/research/phase-c-status-fa.html) — Persian thesis
-  audit/status reports retained as primary artifacts.
-
-The early prototype implementations are archived under [legacy/](legacy/) for provenance and are
-not used by the current codebase.
-
 ## Data and checkpoints
 
 Datasets and trained weights are not redistributed in git. Checkpoints, MLflow runs, outputs, and

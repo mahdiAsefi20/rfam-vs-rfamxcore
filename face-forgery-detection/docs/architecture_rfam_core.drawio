@@ -1,0 +1,271 @@
+<mxfile host="app.diagrams.net" modified="2026-11-29T00:00:00.000Z" agent="opencode" version="24.7.5" type="device">
+  <diagram id="rfam-core-arch" name="RFAM-Core architecture">
+    <mxGraphModel dx="1600" dy="900" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="2600" pageHeight="1000" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <mxCell id="title" value="RFAM-Core: dual-stream forgery detector (RGB + DCT high-pass frequency)" style="text;html=1;fontSize=22;fontStyle=1;align=left;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="40" y="20" width="1000" height="34" as="geometry" />
+        </mxCell>
+        <mxCell id="subtitle" value="Architecture of the checkpoint evaluated on Celeb-DF v2 — checkpoints/rfam_core_focal_all/last.pth. Xception backbone, RFAM attention gates, concat fusion, 7008-d head." style="text;html=1;fontSize=12;align=left;verticalAlign=middle;fontColor=#666666;" vertex="1" parent="1">
+          <mxGeometry x="40" y="54" width="1400" height="24" as="geometry" />
+        </mxCell>
+
+        <!-- ===== Input / preprocessing ===== -->
+        <mxCell id="v_video" value="&lt;b&gt;Input video&lt;/b&gt;&lt;br&gt;Celeb-DF v2 test list&lt;br&gt;518 videos&lt;br&gt;178 real / 340 fake" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="40" y="250" width="150" height="95" as="geometry" />
+        </mxCell>
+
+        <mxCell id="v_prep" value="&lt;b&gt;Preprocessing (test)&lt;/b&gt;&lt;br&gt;&lt;br&gt;sample 3 fps, full video&lt;br&gt;MTCNN, thr 0.60&lt;br&gt;largest face, expand 0.15&lt;br&gt;square crop&lt;br&gt;resize 299 x 299&lt;br&gt;&lt;br&gt;&lt;i&gt;20,116 frames&lt;/i&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="230" y="205" width="190" height="185" as="geometry" />
+        </mxCell>
+
+        <!-- ===== Branch split ===== -->
+        <mxCell id="v_rgb" value="&lt;b&gt;RGB view&lt;/b&gt;&lt;br&gt;299 x 299 x 3&lt;br&gt;ImageNet normalise" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="465" y="165" width="185" height="70" as="geometry" />
+        </mxCell>
+
+        <mxCell id="v_freq" value="&lt;b&gt;Frequency view&lt;/b&gt; (RFAM Eq. 1-3)&lt;br&gt;grayscale 0.299/0.587/0.114&lt;br&gt;2D DCT type-II, ortho&lt;br&gt;hard high-pass mask alpha = 0.33&lt;br&gt;IDCT, clip [0,1], 3 channels&lt;br&gt;ImageNet normalise" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="465" y="380" width="185" height="110" as="geometry" />
+        </mxCell>
+
+        <!-- ===== Stage 1 ===== -->
+        <mxCell id="v_b1_rgb" value="&lt;b&gt;Xception block_1&lt;/b&gt;&lt;br&gt;conv1-conv2 + block1-3&lt;br&gt;728 ch, 37 x 37" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="700" y="165" width="150" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="v_b1_freq" value="&lt;b&gt;Xception block_1&lt;/b&gt;&lt;br&gt;shared weights&lt;br&gt;728 ch, 37 x 37" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="700" y="400" width="150" height="70" as="geometry" />
+        </mxCell>
+
+        <!-- ===== RFAM low ===== -->
+        <mxCell id="v_rf_low_rgb" value="&lt;b&gt;RFAM low&lt;/b&gt;&lt;br&gt;concat 2C=1456&lt;br&gt;1x1 to 728, BN, ReLU&lt;br&gt;3x3 to 2, sigmoid&lt;br&gt;→ A1, A2" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="890" y="155" width="150" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="v_rf_low_freq" value="&lt;b&gt;RFAM low&lt;/b&gt;&lt;br&gt;concat 2C=1456&lt;br&gt;1x1 to 728, BN, ReLU&lt;br&gt;3x3 to 2, sigmoid&lt;br&gt;→ A1, A2" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="890" y="390" width="150" height="90" as="geometry" />
+        </mxCell>
+
+        <!-- ===== Stage 2 ===== -->
+        <mxCell id="v_b2_rgb" value="&lt;b&gt;Xception block_2&lt;/b&gt;&lt;br&gt;block4-7&lt;br&gt;728 ch, 19 x 19" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="1080" y="165" width="150" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="v_b2_freq" value="&lt;b&gt;Xception block_2&lt;/b&gt;&lt;br&gt;shared weights&lt;br&gt;728 ch, 19 x 19" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="1080" y="400" width="150" height="70" as="geometry" />
+        </mxCell>
+
+        <!-- ===== RFAM mid ===== -->
+        <mxCell id="v_rf_mid_rgb" value="&lt;b&gt;RFAM mid&lt;/b&gt;&lt;br&gt;concat 2C=1456&lt;br&gt;1x1 to 728, BN, ReLU&lt;br&gt;3x3 to 2, sigmoid&lt;br&gt;→ A1, A2" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="1270" y="155" width="150" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="v_rf_mid_freq" value="&lt;b&gt;RFAM mid&lt;/b&gt;&lt;br&gt;concat 2C=1456&lt;br&gt;1x1 to 728, BN, ReLU&lt;br&gt;3x3 to 2, sigmoid&lt;br&gt;→ A1, A2" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="1270" y="390" width="150" height="90" as="geometry" />
+        </mxCell>
+
+        <!-- ===== Stage 3 ===== -->
+        <mxCell id="v_b3_rgb" value="&lt;b&gt;Xception block_3&lt;/b&gt;&lt;br&gt;block8-11&lt;br&gt;2048 ch, 10 x 10" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="1460" y="165" width="150" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="v_b3_freq" value="&lt;b&gt;Xception block_3&lt;/b&gt;&lt;br&gt;shared weights&lt;br&gt;2048 ch, 10 x 10" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="1460" y="400" width="150" height="70" as="geometry" />
+        </mxCell>
+
+        <!-- ===== RFAM high ===== -->
+        <mxCell id="v_rf_high_rgb" value="&lt;b&gt;RFAM high&lt;/b&gt;&lt;br&gt;concat 2C=4096&lt;br&gt;1x1 to 2048, BN, ReLU&lt;br&gt;3x3 to 2, sigmoid&lt;br&gt;→ A1, A2" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="1650" y="155" width="150" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="v_rf_high_freq" value="&lt;b&gt;RFAM high&lt;/b&gt;&lt;br&gt;concat 2C=4096&lt;br&gt;1x1 to 2048, BN, ReLU&lt;br&gt;3x3 to 2, sigmoid&lt;br&gt;→ A1, A2" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="1650" y="390" width="150" height="90" as="geometry" />
+        </mxCell>
+
+        <!-- ===== Fusion ===== -->
+        <mxCell id="v_fusion" value="&lt;b&gt;Concat fusion&lt;/b&gt;&lt;br&gt;(per stream, all 3 levels)&lt;br&gt;&lt;br&gt;U (direct) ⊙ A (from RFAM)&lt;br&gt;bilinear resize to common H,W&lt;br&gt;global mean pool&lt;br&gt;&lt;br&gt;low 728 + mid 728 + high 2048&lt;br&gt;&lt;b&gt;= 3504 per stream&lt;/b&gt;&lt;br&gt;&lt;br&gt;RGB ⊕ Frequency&lt;br&gt;&lt;b&gt;= 7008&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="1860" y="235" width="200" height="310" as="geometry" />
+        </mxCell>
+
+        <!-- ===== Head ===== -->
+        <mxCell id="v_head" value="&lt;b&gt;Linear head&lt;/b&gt;&lt;br&gt;7008 → 2&lt;br&gt;softmax" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d0cee2;strokeColor=#56517e;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="2120" y="355" width="150" height="70" as="geometry" />
+        </mxCell>
+
+        <mxCell id="v_out" value="&lt;b&gt;P(fake) per frame&lt;/b&gt;&lt;br&gt;&lt;br&gt;video score =&lt;br&gt;mean over its frames&lt;br&gt;&lt;br&gt;frame AUC 0.7160&lt;br&gt;video AUC 0.7928" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d0cee2;strokeColor=#56517e;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="2320" y="325" width="190" height="130" as="geometry" />
+        </mxCell>
+
+        <!-- ===== Edges: pipeline ===== -->
+        <mxCell id="e1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#333333;strokeWidth=2;" edge="1" parent="1" source="v_video" target="v_prep">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e2" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#333333;strokeWidth=2;" edge="1" parent="1" source="v_prep" target="v_rgb">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e3" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#333333;strokeWidth=2;" edge="1" parent="1" source="v_prep" target="v_freq">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e4" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#333333;strokeWidth=2;" edge="1" parent="1" source="v_rgb" target="v_b1_rgb">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e5" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#333333;strokeWidth=2;" edge="1" parent="1" source="v_freq" target="v_b1_freq">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e6" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#333333;strokeWidth=2;" edge="1" parent="1" source="v_b1_rgb" target="v_rf_low_rgb">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e7" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#333333;strokeWidth=2;" edge="1" parent="1" source="v_b1_freq" target="v_rf_low_freq">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e8" value="U1 ⊙ A1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#333333;strokeWidth=2;fontSize=10;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="v_rf_low_rgb" target="v_b2_rgb">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e9" value="U2 ⊙ A2" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#333333;strokeWidth=2;fontSize=10;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="v_rf_low_freq" target="v_b2_freq">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e10" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#333333;strokeWidth=2;" edge="1" parent="1" source="v_b2_rgb" target="v_rf_mid_rgb">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e11" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#333333;strokeWidth=2;" edge="1" parent="1" source="v_b2_freq" target="v_rf_mid_freq">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e12" value="U1 ⊙ A1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#333333;strokeWidth=2;fontSize=10;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="v_rf_mid_rgb" target="v_b3_rgb">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e13" value="U2 ⊙ A2" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#333333;strokeWidth=2;fontSize=10;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="v_rf_mid_freq" target="v_b3_freq">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e14" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#333333;strokeWidth=2;" edge="1" parent="1" source="v_b3_rgb" target="v_rf_high_rgb">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e15" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#333333;strokeWidth=2;" edge="1" parent="1" source="v_b3_freq" target="v_rf_high_freq">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e16" value="U1, A1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#333333;strokeWidth=2;fontSize=10;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="v_rf_high_rgb" target="v_fusion">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e17" value="U2, A2" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#333333;strokeWidth=2;fontSize=10;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="v_rf_high_freq" target="v_fusion">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e18" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#333333;strokeWidth=2;" edge="1" parent="1" source="v_fusion" target="v_head">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e19" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#333333;strokeWidth=2;" edge="1" parent="1" source="v_head" target="v_out">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- ===== Note: attention routing ===== -->
+        <mxCell id="note_attn" value="Attention maps A1/A2 from all three RFAM levels (low, mid, high) of both streams are consumed by the fusion block, not only the top one. Low/mid maps gate the input to the next backbone stage; the same maps are reused for pooling." style="shape=note;whiteSpace=wrap;html=1;size=12;fillColor=#FFFBE6;strokeColor=#d6b656;fontSize=10;align=left;spacingLeft=8;" vertex="1" parent="1">
+          <mxGeometry x="890" y="545" width="940" height="55" as="geometry" />
+        </mxCell>
+
+        <!-- ===== Training panel ===== -->
+        <mxCell id="train_bg" value="&lt;b&gt;Training objective&lt;/b&gt; (optimisation only, not used at inference)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#999999;dashed=1;fontSize=12;align=left;verticalAlign=top;spacingLeft=12;spacingTop=8;" vertex="1" parent="1">
+          <mxGeometry x="40" y="640" width="1020" height="300" as="geometry" />
+        </mxCell>
+
+        <mxCell id="v_view1" value="&lt;b&gt;View 1&lt;/b&gt;&lt;br&gt;DFDC_selim aug" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="80" y="700" width="160" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="v_view2" value="&lt;b&gt;View 2&lt;/b&gt;&lt;br&gt;DFDC_selim aug" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="80" y="820" width="160" height="70" as="geometry" />
+        </mxCell>
+
+        <mxCell id="v_shared" value="&lt;b&gt;Shared RFAM-Core&lt;/b&gt;&lt;br&gt;same weights&lt;br&gt;both views" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="300" y="735" width="170" height="120" as="geometry" />
+        </mxCell>
+
+        <mxCell id="v_focal" value="&lt;b&gt;Focal loss&lt;/b&gt;&lt;br&gt;gamma = 2.0&lt;br&gt;neutral class weights" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="540" y="700" width="180" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="v_cons" value="&lt;b&gt;Cosine consistency&lt;/b&gt;&lt;br&gt;lambda = 2.0&lt;br&gt;high-level slice only" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="540" y="820" width="180" height="70" as="geometry" />
+        </mxCell>
+
+        <mxCell id="v_total" value="&lt;b&gt;L = L_focal + 2.0 · L_cos&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="790" y="760" width="230" height="70" as="geometry" />
+        </mxCell>
+
+        <mxCell id="t1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#333333;strokeWidth=2;" edge="1" parent="1" source="v_view1" target="v_shared">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="t2" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#333333;strokeWidth=2;" edge="1" parent="1" source="v_view2" target="v_shared">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="t3" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#333333;strokeWidth=2;" edge="1" parent="1" source="v_shared" target="v_focal">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="t4" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#333333;strokeWidth=2;" edge="1" parent="1" source="v_shared" target="v_cons">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="t5" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#333333;strokeWidth=2;" edge="1" parent="1" source="v_focal" target="v_total">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="t6" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#333333;strokeWidth=2;" edge="1" parent="1" source="v_cons" target="v_total">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- ===== Result panel ===== -->
+        <mxCell id="res_bg" value="&lt;b&gt;Celeb-DF v2 result&lt;/b&gt; (CORE frame-level protocol: 3 fps, MTCNN 0.15 expand, 299 px)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F5F5F5;strokeColor=#666666;fontSize=12;align=left;verticalAlign=top;spacingLeft=12;spacingTop=8;" vertex="1" parent="1">
+          <mxGeometry x="1100" y="640" width="580" height="300" as="geometry" />
+        </mxCell>
+        <mxCell id="res_text" value="&lt;div style=&quot;text-align:left;line-height:1.55;&quot;&gt;518 videos · 20,116 frames · full 3 fps&lt;br&gt;&lt;br&gt;&lt;b&gt;Frame AUC 0.7160&lt;/b&gt; (95% CI 0.709 - 0.723)&lt;br&gt;&lt;b&gt;Frame EER 34.82%&lt;/b&gt;&lt;br&gt;Video AUC 0.7928 · EER 26.71%&lt;br&gt;&lt;br&gt;&lt;b&gt;Reference on the same protocol&lt;/b&gt;&lt;br&gt;Xception baseline 0.7304&lt;br&gt;CORE 0.7572&lt;br&gt;RFAM 0.7826&lt;/div&gt;" style="text;html=1;fontSize=11;align=left;verticalAlign=top;" vertex="1" parent="1">
+          <mxGeometry x="1120" y="675" width="540" height="250" as="geometry" />
+        </mxCell>
+
+        <!-- ===== Legend ===== -->
+        <mxCell id="legend_bg" value="&lt;b&gt;Legend&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#999999;fontSize=12;align=left;verticalAlign=top;spacingLeft=12;spacingTop=8;" vertex="1" parent="1">
+          <mxGeometry x="1720" y="640" width="380" height="300" as="geometry" />
+        </mxCell>
+
+        <mxCell id="lg1" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
+          <mxGeometry x="1745" y="690" width="26" height="16" as="geometry" />
+        </mxCell>
+        <mxCell id="lg1t" value="Input / preprocessing" style="text;html=1;fontSize=11;align=left;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="1782" y="686" width="290" height="24" as="geometry" />
+        </mxCell>
+
+        <mxCell id="lg2" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1">
+          <mxGeometry x="1745" y="730" width="26" height="16" as="geometry" />
+        </mxCell>
+        <mxCell id="lg2t" value="RGB stream" style="text;html=1;fontSize=11;align=left;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="1782" y="726" width="290" height="24" as="geometry" />
+        </mxCell>
+
+        <mxCell id="lg3" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;" vertex="1" parent="1">
+          <mxGeometry x="1745" y="770" width="26" height="16" as="geometry" />
+        </mxCell>
+        <mxCell id="lg3t" value="Frequency stream (DCT high-pass)" style="text;html=1;fontSize=11;align=left;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="1782" y="766" width="290" height="24" as="geometry" />
+        </mxCell>
+
+        <mxCell id="lg4" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;" vertex="1" parent="1">
+          <mxGeometry x="1745" y="810" width="26" height="16" as="geometry" />
+        </mxCell>
+        <mxCell id="lg4t" value="Xception stages (shared weights)" style="text;html=1;fontSize=11;align=left;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="1782" y="806" width="290" height="24" as="geometry" />
+        </mxCell>
+
+        <mxCell id="lg5" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1">
+          <mxGeometry x="1745" y="850" width="26" height="16" as="geometry" />
+        </mxCell>
+        <mxCell id="lg5t" value="RFAM attention gate" style="text;html=1;fontSize=11;align=left;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="1782" y="846" width="290" height="24" as="geometry" />
+        </mxCell>
+
+        <mxCell id="lg6" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;" vertex="1" parent="1">
+          <mxGeometry x="1745" y="890" width="26" height="16" as="geometry" />
+        </mxCell>
+        <mxCell id="lg6t" value="Fusion / loss" style="text;html=1;fontSize=11;align=left;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="1782" y="886" width="290" height="24" as="geometry" />
+        </mxCell>
+
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

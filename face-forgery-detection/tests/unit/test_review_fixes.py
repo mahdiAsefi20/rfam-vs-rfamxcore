@@ -10,7 +10,13 @@ from torch.utils.data import DataLoader, Dataset
 
 # NOTE: `src.train` (not plain `train`) — the deprecated root train.py shadows
 # the module name under pytest's sys.path layout.
-from src.train import _apply_linear_warmup, _build_optimizer, _build_scheduler, _warmup_epochs
+from src.train import (
+    _apply_linear_warmup,
+    _build_optimizer,
+    _build_scheduler,
+    _restore_legacy_lr,
+    _warmup_epochs,
+)
 from tests.unit.stub_backbone import StubBackbone
 
 
@@ -106,6 +112,41 @@ class TestWarmupScheduler:
             validate_config(_cfg({"head_lr_mult": 0}))
         with pytest.raises(ValueError, match="warmup_epochs"):
             validate_config(_cfg({"warmup_epochs": -1}))
+
+
+class TestResumeScheduler:
+    """Resuming must not restart the StepLR counter (pre-fix checkpoints)."""
+
+    @staticmethod
+    def _opt(lr=2e-4):
+        param = torch.nn.Parameter(torch.zeros(1))
+        opt = torch.optim.Adam([param], lr=lr)
+        return opt, [g["lr"] for g in opt.param_groups]
+
+    @pytest.mark.parametrize(
+        "start_epoch,expected_lr",
+        [(0, 2e-4), (5, 2e-4), (9, 2e-4), (10, 1e-4), (16, 1e-4), (20, 5e-5), (25, 5e-5)],
+    )
+    def test_legacy_restore_matches_absolute_schedule(self, start_epoch, expected_lr):
+        opt, base_lrs = self._opt()
+        sched = _build_scheduler(opt, _opt_cfg(), start_epoch=start_epoch)
+        _restore_legacy_lr(opt, base_lrs, sched, start_epoch)
+        assert opt.param_groups[0]["lr"] == pytest.approx(expected_lr)
+        assert sched.last_epoch == start_epoch
+
+    def test_legacy_restore_decays_on_absolute_multiples(self):
+        opt, base_lrs = self._opt()
+        sched = _build_scheduler(opt, _opt_cfg(), start_epoch=16)
+        _restore_legacy_lr(opt, base_lrs, sched, 16)
+        # Step at the end of each epoch, like ``train`` does before checkpointing.
+        used = {}
+        for epoch in range(16, 31):
+            used[epoch] = opt.param_groups[0]["lr"]  # LR used *during* the epoch
+            sched.step()
+        assert used[19] == pytest.approx(1e-4)  # before the epoch-20 boundary
+        assert used[20] == pytest.approx(5e-5)  # decayed at absolute epoch 20
+        assert used[29] == pytest.approx(5e-5)
+        assert sched.last_epoch == 31
 
 
 class _CoreDataset(Dataset):
